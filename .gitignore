@@ -1,0 +1,8 @@
+node_modules/
+build/
+.local/
+.browser-test*/
+.acceptance*/
+helios-source/
+*.zip
+
