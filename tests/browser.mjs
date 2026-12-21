@@ -40,6 +40,7 @@ async function pageFor(card,mobile=false){
     if(card){
         await page.getByRole('link',{name:'Kayıt ve oturum'}).click();
         if(clean){
+            await page.locator('[data-action="yol-yedek"]').click();
             await page.setInputFiles('#backupFile',backups.get(card.rol));await page.fill('#importPass',card.parola);await click(page,'Yedeği aç');
         }else{
             await page.selectOption('#identity',card.rol);await page.fill('#demoPass',card.parola);await page.locator('[data-action="demo-login"]').click();
@@ -86,7 +87,7 @@ try{
             backups.set(card.rol,dest);vaults[card.rol]=JSON.parse(fs.readFileSync(dest,'utf8'));people.push(page);
         }
         async function adminClick(label){
-            await observer.goto(origin+'/#admin');await observer.reload();await observer.fill('#adminKey',cards.yönetici);await click(observer,label);
+            await observer.goto(origin+'/#admin');await observer.reload();await observer.fill('#adminKey',cards.yönetici);await click(observer,label);await observer.locator('[data-action="admin-confirm"]').click();
             await observer.getByText('Zincir durumu güncellendi.').waitFor();
         }
         await adminClick('Demo saatini ilerlet');
@@ -172,7 +173,7 @@ try{
     const original=await state();assert.equal(prior.tx,original.casts[1].tx);
     assert.equal(new Set(original.casts.map(r=>r.voter)).size,5);
     assert.deepEqual(new Set(original.casts.map(r=>r.voter)),new Set(castBodies.map(b=>b.address)));
-    await observer.getByRole('link',{name:'Yönetim'}).click();await observer.fill('#adminKey',cards.yönetici);await click(observer,'Demo saatini ilerlet');await click(observer,'Seçimi kapat');
+    await observer.getByRole('link',{name:'Yönetim'}).click();await observer.fill('#adminKey',cards.yönetici);await click(observer,'Demo saatini ilerlet');await observer.locator('[data-action="admin-confirm"]').click();await click(observer,'Seçimi kapat');await observer.locator('[data-action="admin-confirm"]').click();
     await wait(()=>fs.existsSync(path.join(data,'anchor.json')));
     const firstAnchor=load('anchor');
     const repeatClose={key:cards.yönetici,action:'close'};
@@ -196,7 +197,7 @@ try{
         }
         await click(page,'Kapanışı doğrula ve katkı sun');await page.getByText(/Katkınız kaydedildi/).waitFor();
     }
-    await observer.reload();await observer.fill('#adminKey',cards.yönetici);await click(observer,'Sonucu doğrula ve yayımla');
+    await observer.reload();await observer.fill('#adminKey',cards.yönetici);await click(observer,'Sonucu doğrula ve yayımla');await observer.locator('[data-action="admin-confirm"]').click();
     await wait(async()=>(await state()).result?.join()==='2,2,1');
     const published=await post('admin',{key:cards.yönetici,action:'publish'});
     const logEntries=(await state()).logs.filter(r=>r.type==='Result');

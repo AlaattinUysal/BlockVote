@@ -6,8 +6,8 @@ Hazır demoyu başlatın. İki seçmen ve iki görevli kartını ayrı tarayıc�
 | --- | --- | --- |
 | 0:00–1:00 | Birinci kişi | İlk seçmenle aday seçip şifreli pusulayı hazırlayın. Parmak izini gösterin. **Bu pusulayı denetle** ile açılışı indirin ve okunabilen tercihi kontrol edin. Yeni pusulada takip kodunun değiştiğini gösterin. |
 | 1:00–2:00 | Birinci kişi | **Oyumu gönder** deyin. Gerçek blok numarası ve makbuzu gösterin. Aynı yetkiyle pusulaya dönün. Kayıtlı oy ekranı gelir. Ham istekle iki farklı pusulayı aynı anda gönderen test için `npm.cmd run browser` kullanılır. |
-| 2:00–3:00 | İkinci kişi | Başka bir oturumda takip kodunu sorgulayın. **Zincir kayıtları** ekranında işlem kimliği ve şifreli kayıt özetini bulun. Beş oy tamamlanınca yönetici anahtarıyla saati bitişe taşıyın ve seçimi kapatın. |
-| 3:00–4:00 | İkinci kişi | İki görevli profilinde kapanış blok hash'ini karşılaştırın ve ayrı ayrı katkı sunun. Yönetimden sonucu yayımlayın. **Sonuçlar** ekranında 2–2–1 beraberliğini ve beş pusulayı denetleyin. |
+| 2:00–3:00 | İkinci kişi | Başka bir oturumda takip kodunu sorgulayın. **Zincir** ekranında ilgili oy satırını seçip işlem kimliği ve şifreli kayıt özetini bulun. Beş oy tamamlanınca yönetici anahtarıyla saati bitişe taşıyın ve seçimi kapatın. Her iki işlemi de onaylayın. |
+| 3:00–4:00 | İkinci kişi | İki görevli profilinde kapanış blok hash'ini karşılaştırın ve ayrı ayrı katkı sunun. Yönetimden sonucu yayımlamayı seçip onaylayın. **Sonuçlar** ekranında 2–2–1 beraberliğini ve beş pusulayı denetleyin. |
 | 4:00–5:00 | Birlikte | Web'i kapatıp zincirden doğrulayın. Aynı toplam oy sayısını koruyan değişikliğin reddedildiğini ve orijinalin tekrar geçtiğini gösterin. |
 
 ```powershell

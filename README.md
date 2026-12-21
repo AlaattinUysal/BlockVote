@@ -16,7 +16,7 @@ Uygulamayı **http://127.0.0.1:4173** adresinde açın. Düğüm **http://127.0.
 Get-Content -Raw -Encoding utf8 .\.local\cards.json
 ```
 
-**Kayıt ve oturum** ekranında bir kart seçip parolasını girin. İkinci seçmen için ayrı bir tarayıcı profili kullanın. Gözlemci oturum açmadan makbuz sorgulayabilir. Yönetici kart dosyasındaki yönetici anahtarıyla takvimi ilerletir, seçimi kapatır ve doğrulanmış toplamı yayımlar. Görevliler ayrı oturumlarda katkı verir. Açık tercih, seçim yetkisi ve şifre çözme anahtarı farklı bilgilerdir.
+**Oturum aç → Rol kartı** yolunda kartınızı seçip parolasını girin. İkinci seçmen için ayrı bir tarayıcı profili kullanın. Gözlemci oturum açmadan makbuz sorgulayabilir. Yönetici kart dosyasındaki yönetici anahtarıyla takvimi ilerletir, seçimi kapatır ve doğrulanmış toplamı yayımlar. Görevliler ayrı oturumlarda katkı verir. Açık tercih, seçim yetkisi ve şifre çözme anahtarı farklı bilgilerdir.
 
 ## Kayıt ve adaylıktan başlamak
 
@@ -27,7 +27,7 @@ powershell -ExecutionPolicy Bypass -File .\Baslat.ps1 -Temiz
 ```
 
 1. Kart dosyasında beş seçmen ve iki görevli daveti bulunur. Her katılımcı **Davetle kayıt** bölümünde kendi parolasını belirler. Anahtar cihazda üretilir. **Şifreli anahtarı indir** ile yedek alın. Yenilemeden sonra parolayla açın veya **Yedekten geri yükle** bölümünü kullanın. Ortak cihazda **Çıkış yap** yerel anahtar kopyasını siler.
-2. Yönetimden **Demo saatini ilerlet** ile adaylık başlangıcına geçin. Üç ayrı kayıtlı seçmen **Kayıt ve oturum → Adaylık başvurusu** üzerinden kurgusal adlarını imzalasın.
+2. Yönetimde anahtarı girin, **Demo saatini ilerlet** düğmesine basın ve işlemi onaylayın. Dondurma, kapatma ve yayımlama işlemlerinde de onay istenir. Üç ayrı kayıtlı seçmen **Oturumum → Adaylık başvurusu** üzerinden kurgusal adlarını imzalasın.
 3. Saati oy verme başlangıcına taşıyın ve **Tanımı dondur** düğmesine basın. Üç aday ve iki farklı görevli gerekir. Bu andan itibaren pusula açılır.
 4. Seçim bitişine geçin, **Seçimi kapat** işlemini tamamlayın. Görevliler **Kapanışı doğrula ve katkı sun** işlemini yapınca yönetici sonucu yayımlayabilir.
 

@@ -112,6 +112,7 @@ async function election(winner){
         const download=first.waitForEvent('download');await button(first,'backup').click();
         const backup=path.join(data,'voter-backup.json');await (await download).saveAs(backup);
         const restored=await newPage(edge);
+        await button(restored,'yol-yedek').click();
         await restored.setInputFiles('#backupFile',backup);await restored.fill('#importPass',cards[1].parola);
         await button(restored,'restore').click();await restored.getByText(/Anahtar açılamadı/).waitFor();
         assert.equal(await button(restored,'backup').count(),0);
@@ -124,7 +125,7 @@ async function election(winner){
         assert.equal((await state()).casts.length,2);
         const third=await login(chrome,cards[2]);await prepare(third,winner-1);await cast(third);
         const adminPage=await newPage(chrome);await nav(adminPage,'admin','Seçim yönetimi');
-        await adminPage.fill('#adminKey',admin);await button(adminPage,'admin-advance').click();await button(adminPage,'admin-close').click();
+        await adminPage.fill('#adminKey',admin);await button(adminPage,'admin-advance').click();await button(adminPage,'admin-confirm').click();await button(adminPage,'admin-close').click();await button(adminPage,'admin-confirm').click();
         await adminPage.getByRole('heading',{name:'Sayım',exact:true}).waitFor();
         // Kapalı sandıkta bir seçmen hâlâ yalnızca görevli oturumu açma ekranını görür.
         await nav(first,'trustee','Görevli işlemleri');await first.getByText('Görevli anahtarınızla oturum açın.').waitFor();
@@ -133,7 +134,7 @@ async function election(winner){
             const trustee=await login(browser,cards[i+5]);await button(trustee,'share').click();
             await trustee.getByText(/Katkınız kaydedildi/).waitFor();
         }
-        await adminPage.reload();await adminPage.fill('#adminKey',admin);await button(adminPage,'admin-publish').click();
+        await adminPage.reload();await adminPage.fill('#adminKey',admin);await button(adminPage,'admin-publish').click();await button(adminPage,'admin-confirm').click();
         await adminPage.getByRole('heading',{name:'Sonuç açıklandı'}).waitFor();
         const expected=winner===1?[1,2,0]:[0,1,2];
         const names=['Deniz Arın','Ekin Yalın','Meriç Işık'];
