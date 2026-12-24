@@ -9,13 +9,13 @@ from pathlib import Path
 def totals(package, group):
     records = package["records"]
     ballots = [json.loads(r["args"][3]) for r in records if r["type"] == "Cast"]
-    shares = [r["args"] for r in records if r["type"] == "Share"]
+    shares = [(r["args"][0], r["args"][1]) for r in records if r["type"] == "Share"]
     closures = [r["args"][0] for r in records if r["type"] == "Closed"]
     published = [json.loads(r["args"][0]) for r in records if r["type"] == "Result"]
     if closures != [len(ballots)] or len(published) != 1:
         raise ValueError("Kapanış sayısı veya sonuç kaydı eşleşmedi.")
-    if sorted(seat for seat, _ in shares) != [0, 1]:
-        raise ValueError("İki ayrı görevli katkısı gerekli.")
+    if sorted(seat for seat, _ in shares) != [0, 1, 2]:
+        raise ValueError("Üç ayrı aday katkısı gerekli.")
 
     modulus, generator = int(group["p"]), int(group["g"])
     products = [1, 1, 1]
@@ -25,11 +25,11 @@ def totals(package, group):
             raise ValueError("Üç şifreli sütun gerekli.")
         for i, choice in enumerate(choices):
             products[i] = products[i] * int(choice["beta"]) % modulus
-    # Her sütunun beta çarpımını iki görevlinin kamuya açık çözme çarpanlarına böl.
+    # Her sütunun beta çarpımını üç adayın kamuya açık çözme çarpanlarına böl.
     for _, encoded in shares:
         contribution = json.loads(encoded)
         if len(contribution) != 3:
-            raise ValueError("Görevli katkısında üç sütun gerekli.")
+            raise ValueError("Aday katkısında üç sütun gerekli.")
         for i, item in enumerate(contribution):
             inverse = pow(int(item["factor"]), -1, modulus)
             products[i] = products[i] * inverse % modulus

@@ -3,7 +3,7 @@ import path from 'node:path';
 import {dir,file,origin,read,url} from './local.mjs';
 const cmd=process.argv[2],conf=read('operator.json');
 async function stopWeb(){
-    try{const res=await fetch(origin+'/api/stop',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:conf.admin})});if(!res.ok)throw Error('Web uygulaması durdurulamadı.');}
+    try{const res=await fetch(origin+'/api/stop',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({key:conf.stop})});if(!res.ok)throw Error('Web uygulaması durdurulamadı.');}
     catch(e){if(e.cause?.code!=='ECONNREFUSED')throw e;}
 }
 async function stopChain(){

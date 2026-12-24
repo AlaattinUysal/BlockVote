@@ -34,10 +34,10 @@ try{
             if(value('--export'))fs.writeFileSync(value('--export'),json(out.pkg));
             console.log('Zincir, sözleşme kodu ve kapanış durumu eşleşti.'+(anchor?' Haricî referans eşleşti.':' Güven başlangıcı seçilen yerel sözleşmedir.'));
         }
-        console.log('✓ Seçim tanımı, yetkiler, iki görevlinin anahtar ispatı');
+        console.log('✓ Seçim tanımı, yetkiler, üç adayın anahtar ispatı');
         console.log('✓ İmzalar, sıra, zaman, tek oy ve pusula ispatları:',checked.receipts.length);
         console.log('✓ Sıralı kapanış özeti:',checked.anchor.root);
-        console.log('✓ Homomorfik toplam, iki çözme ispatı ve yayımlanan sonuç');
+        console.log('✓ Homomorfik toplam, üç çözme ispatı ve yayımlanan sonuç');
         checked.result.forEach((v,i)=>console.log(checked.definition.candidates[i],v));
     }
 }catch(e){process.exitCode=e instanceof Incomplete || ['ENOENT','ECONNREFUSED','NETWORK_ERROR'].includes(e.code)?3:2;console.error('Doğrulanamadı:',e.code==='ENOENT'?'Dosya eksik.':e.message);}

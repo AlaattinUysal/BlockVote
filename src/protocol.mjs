@@ -9,6 +9,7 @@ export const hash=value=>id(json(value));
 export const tracker=ballot=>encodeBase64(sha256(toUtf8Bytes(json(ballot)))).replace(/=+$/,'');
 export const cipherHash=ballot=>hash(ballot.answers[0].choices);
 const abi=AbiCoder.defaultAbiCoder();
+export const nominationPayload=(name,pub)=>keccak256(abi.encode(['bytes32','bytes32'],[id(name),hash(pub)]));
 export const nextRoot=(root,address,digest)=>keccak256(abi.encode(['bytes32','address','bytes32'],[root,address,digest]));
 export const signing=(ctx,action,payload)=>getBytes(keccak256(abi.encode(['uint256','address','bytes32','bytes32','string','bytes32'],[ctx.chain,ctx.contract,ctx.id,ctx.digest??ZeroHash,action,payload])));
 export const signatureOK=(ctx,action,payload,sig,address)=>verifyMessage(signing(ctx,action,payload),sig)===address;
@@ -16,17 +17,18 @@ const scalar=v=>typeof v==='string' && /^(0|[1-9][0-9]{0,77})$/.test(v) && I(v).
 const element=v=>typeof v==='string' && /^[1-9][0-9]{0,616}$/.test(v) && I(v).lesser(params.p);
 const subgroup=v=>element(v) && I(v).modPow(params.q,params.p).equals(1);
 function validProof(p){return p && scalar(p.response) && scalar(p.challenge) && element(p.commitment?.A) && element(p.commitment?.B);}
-export function newTrustee(){
+export function newCandidateKey(){
     const secret=params.generate();
     return {secret:secret.toJSONObject(),public:{y:secret.pk.y.toString(),proof:secret.proveKnowledge(EG.fiatshamir_dlog_challenge_generator).toJSONObject()}};
 }
 function pk(y){return EG.PublicKey.fromJSONObject({...group,y});}
-export function verifyTrustee(t){
-    check(subgroup(t.y) && t.y!=='1' && scalar(t.proof.response) && scalar(t.proof.challenge) && subgroup(t.proof.commitment),'Görevli anahtar biçimi geçersiz.');
-    check(pk(t.y).verifyKnowledgeOfSecretKey(EG.DLogProof.fromJSONObject(t.proof),EG.fiatshamir_dlog_challenge_generator),'Anahtar sahipliği ispatı geçersiz.');
+export function verifyCandidateKey(t){
+    check(t && typeof t==='object' && t.proof && subgroup(t.y) && t.y!=='1' && scalar(t.proof.response) && scalar(t.proof.challenge) && subgroup(t.proof.commitment),'Aday anahtar biçimi geçersiz.');
+    check(pk(t.y).verifyKnowledgeOfSecretKey(EG.DLogProof.fromJSONObject(t.proof),EG.fiatshamir_dlog_challenge_generator),'Aday anahtar sahipliği ispatı geçersiz.');
 }
 export function election(d){
-    const public_key=pk(d.trustees[0].y).multiply(pk(d.trustees[1].y));
+    check(Array.isArray(d.keys) && d.keys.length===3,'Üç aday anahtarı gerekli.');
+    const public_key=pk(d.keys[0].y).multiply(pk(d.keys[1].y)).multiply(pk(d.keys[2].y));
     return {uuid:d.id,get_hash:()=>hash(d),public_key,questions:[{answers:d.candidates,min:1,max:1}]};
 }
 export function prepare(d,index){
@@ -66,12 +68,12 @@ export function contribution(secret,total){
     });
 }
 export function verifyShare(d,seat,total,share){
-    check(Array.isArray(share) && share.length===3,'Görevli katkısı eksik.');
-    const key=pk(d.trustees[seat].y);
-    share.forEach((s,i)=>check(subgroup(s.factor) && validProof(s.proof) && key.verifyDecryptionFactor(total[i],I(s.factor),EG.Proof.fromJSONObject(s.proof),EG.fiatshamir_challenge_generator),'Görevli çözme ispatı geçersiz.'));
+    check(Array.isArray(share) && share.length===3,'Aday katkısı eksik.');
+    const key=pk(d.keys[seat].y);
+    share.forEach((s,i)=>check(subgroup(s.factor) && validProof(s.proof) && key.verifyDecryptionFactor(total[i],I(s.factor),EG.Proof.fromJSONObject(s.proof),EG.fiatshamir_challenge_generator),'Aday çözme ispatı geçersiz.'));
 }
 export function decrypt(d,total,shares,count){
-    check(shares[0] && shares[1],'İki görevli katkısı gerekli.');
+    check(shares[0] && shares[1] && shares[2],'Üç aday katkısı gerekli.');
     shares.forEach((s,i)=>verifyShare(d,i,total,s));
     const lookup=new Map(); let power=I.one;
     for(let i=0;i<=count;i++){lookup.set(power.toString(),i);power=power.multiply(params.g).mod(params.p);}

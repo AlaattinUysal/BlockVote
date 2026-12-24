@@ -3,51 +3,95 @@ import http from 'node:http';
 import {Wallet,id} from 'ethers';
 import {advance,ledgerClient,timestamp} from '../src/chain.mjs';
 import {context,definition,events,live,verify} from '../src/ledger.mjs';
-import {check,cipherHash,hash,json,signatureOK,tracker,verifyTrustee} from '../src/protocol.mjs';
+import {check,cipherHash,hash,json,nominationPayload,signatureOK,tracker,verifyCandidateKey} from '../src/protocol.mjs';
 import {database,privilegedRpc} from './setup.mjs';
-import {file,origin,port,read,rpcPort,token,write} from './local.mjs';
+import {file,origin,port,read,rpcPort,write} from './local.mjs';
 const conf=read('operator.json'), ctx=read('election.json'), p=privilegedRpc(), db=database();
 const client=ledgerClient(p,ctx,new Wallet(conf.relay,p));
 let serial=Promise.resolve();
 const files={'/':['web/index.html','text/html'],'/style.css':['web/style.css','text/css'],'/app.js':['build/app.js','text/javascript']};
-const admin=key=>check(key===conf.admin,'Yönetici anahtarı geçersiz.');
 const receipt=r=>({tx:r.tx,height:r.height,code:tracker(JSON.parse(r.args[3]))});
-async function route(path,b){
-    if(path==='/api/stop'){admin(b.key);setTimeout(()=>server.close(()=>{db.close();p.destroy();process.exit(0);}),100);return {};}
-    if(path==='/api/meta')return {...ctx,rpc:'http://127.0.0.1:'+rpcPort,vaults:read('vaults.json')};
-    const pkg=await client.read(), d=definition(pkg), end=events(pkg,'Closed')[0];
+async function sync(){
+    let pkg=await client.read(), d=definition(pkg);
+    const now=await timestamp(p);
+    let frozen=events(pkg,'Frozen').length>0;
+    let end=events(pkg,'Closed')[0];
+    let published=events(pkg,'Result').length>0;
+    if(!frozen && now>=d.start && now<d.end && d.candidates.length===3){
+        await client.freeze();
+        pkg=await client.read();d=definition(pkg);frozen=true;
+    }
+    if(frozen && !end && now>=d.end){
+        verify(pkg,{mode:'open'});
+        await client.tx('close');
+        pkg=await client.read();end=events(pkg,'Closed')[0];
+    }
+    if(end && !fs.existsSync(file('anchor.json'))){
+        const {checked}=await live(p,ctx,'closed');
+        write('anchor.json',checked.anchor);
+    }
+    if(end && !published && events(pkg,'Share').length===3){
+        await client.publish();
+    }
+}
+const autoTimer=setInterval(()=>{serial=serial.then(()=>sync()).catch(()=>{});},2500);
+function needsSync(pkg,d,now){
     const frozen=events(pkg,'Frozen').length>0;
+    const end=events(pkg,'Closed')[0];
+    const published=events(pkg,'Result').length>0;
+    return (!frozen && now>=d.start && now<d.end && d.candidates.length===3)
+        || (frozen && !end && now>=d.end)
+        || (Boolean(end) && !fs.existsSync(file('anchor.json')))
+        || (Boolean(end) && !published && events(pkg,'Share').length===3);
+}
+async function route(path,b){
+    if(path==='/api/stop'){check(b.key===conf.stop,'Durdurma anahtarı geçersiz.');clearInterval(autoTimer);setTimeout(()=>server.close(()=>{db.close();p.destroy();process.exit(0);}),100);return {};}
+    if(path==='/api/meta')return {...ctx,rpc:'http://127.0.0.1:'+rpcPort,vaults:read('vaults.json')};
+    let pkg=await client.read(), d=definition(pkg);
     if(path==='/api/package')return pkg;
     if(path==='/api/state'){
+        let now=await timestamp(p);
+        if(needsSync(pkg,d,now)){
+            const task=serial.then(()=>sync());
+            serial=task.catch(()=>{});
+            await task;
+            pkg=await client.read();d=definition(pkg);now=await timestamp(p);
+        }
+        const frozen=events(pkg,'Frozen').length>0;
+        const end=events(pkg,'Closed')[0];
         const published=events(pkg,'Result').length>0;
         const result=published?verify(pkg).result:null;
-        return {d,frozen,time:await timestamp(p),closed:end?.height||null,closeHash:end?.block,anchorReady:fs.existsSync(file('anchor.json')),result,shares:events(pkg,'Share').map(r=>r.args[0]),nominated:events(pkg,'Candidate').map(r=>r.args[0]),casts:events(pkg,'Cast').map(r=>({...receipt(r),voter:r.args[0]})),logs:pkg.records.map(r=>({type:r.type,height:r.height,tx:r.tx,digest:r.type==='Cast'?r.args[1]:null}))};
+        return {d,frozen,time:now,closed:end?.height||null,closeHash:end?.block,anchorReady:fs.existsSync(file('anchor.json')),result,shares:events(pkg,'Share').map(r=>r.args[0]),nominated:d.candidateVoters,casts:events(pkg,'Cast').map(r=>({...receipt(r),voter:r.args[0]})),logs:pkg.records.map(r=>({type:r.type,height:r.height,tx:r.tx,digest:r.type==='Cast'?r.args[1]:null}))};
     }
+    const frozen=events(pkg,'Frozen').length>0;
+    const end=events(pkg,'Closed')[0];
     if(path==='/api/register'){
-        const h=id(b.invite), row=db.prepare('SELECT * FROM invites WHERE digest=?').get(h);check(row,'Davet bulunamadı.');
-        // Persist the binding before broadcast. Retrying the same key reconciles a lost response.
-        if(row.role==='voter'){
-            check(signatureOK({...context(d),digest:undefined},'register',h,b.sig,b.address),'Kayıt imzası geçersiz.');
-            check(!row.binding || row.binding===b.address,'Davet kullanılmış.');
-            if(row.binding && d.voters.includes(b.address))return {role:'voter'};
-            check(!d.voters.includes(b.address) && await timestamp(p)<d.nomination,'Kayıt kapalı veya anahtar kayıtlı.');
-            db.prepare('UPDATE invites SET binding=? WHERE digest=?').run(b.address,h);
-            await client.register(b.address);return {role:'voter'};
-        }
-        const seat=Number(row.role.at(-1));verifyTrustee(b.public);
-        check(!row.binding || row.binding===hash(b.public),'Davet kullanılmış.');
-        if(row.binding && hash(d.trustees[seat]||null)===row.binding)return {role:'trustee',seat};
-        check(!frozen && !d.trustees.some(t=>t?.y===b.public.y),'Görevli kaydı kapalı veya anahtar kullanılmış.');
-        db.prepare('UPDATE invites SET binding=? WHERE digest=?').run(hash(b.public),h);
-        await client.trustee(seat,b.public);return {role:'trustee',seat};
+        const h=id(b.invite), row=db.prepare('SELECT * FROM invites WHERE digest=?').get(h);check(row && row.role==='voter','Davet bulunamadı.');
+        check(signatureOK({...context(d),digest:undefined},'register',h,b.sig,b.address),'Kayıt imzası geçersiz.');
+        check(!row.binding || row.binding===b.address,'Davet kullanılmış.');
+        if(row.binding && d.voters.includes(b.address))return {role:'voter'};
+        check(!d.voters.includes(b.address) && await timestamp(p)<d.nomination,'Kayıt kapalı veya anahtar kayıtlı.');
+        db.prepare('UPDATE invites SET binding=? WHERE digest=?').run(b.address,h);
+        await client.register(b.address);return {role:'voter'};
     }
     if(path==='/api/role'){
         const row=db.prepare('SELECT role FROM invites WHERE digest=?').get(id(b.invite));
-        check(row,'Davet bulunamadı.');return {role:row.role};
+        check(row && row.role==='voter','Davet bulunamadı.');return {role:row.role};
     }
     if(path==='/api/nominate'){
         check(typeof b.name==='string' && b.name===b.name.trim() && b.name.length>=2 && b.name.length<=40,'Kurgusal ad 2–40 karakter olmalı.');
-        return client.nominate(b.address,b.name,b.sig);
+        verifyCandidateKey(b.key);
+        check(signatureOK({...context(d),digest:undefined},'nominate',nominationPayload(b.name,b.key),b.sig,b.address),'Adaylık imzası geçersiz.');
+        const prev=events(pkg,'Candidate').find(r=>r.args[1]===b.address);
+        if(prev){
+            check(prev.args[2]===b.name && prev.args[3]===json(b.key),'Bu seçmen zaten aday oldu.');
+            return {seat:prev.args[0],tx:prev.tx,height:prev.height};
+        }
+        const now=await timestamp(p);
+        check(!frozen && now>=d.nomination && now<d.start && d.candidates.length<3,'Adaylık dönemi kapalı veya üç aday doldu.');
+        check(d.voters.includes(b.address),'Yalnızca kayıtlı seçmenler aday olabilir.');
+        const res=await client.nominate(b.address,b.name,b.key,b.sig);
+        return {...res,seat:d.candidates.length};
     }
     if(path==='/api/cast'){
         check(frozen,'Seçim dondurulmadı.');const digest=hash(b.ballot);
@@ -64,38 +108,27 @@ async function route(path,b){
         return prior?{tx:prior.tx}:client.tx('spoil',b.address,b.cipher,b.sig);
     }
     if(path==='/api/share'){
+        check(end,'Seçim henüz kapanmadı.');
+        check([0,1,2].includes(b.seat),'Aday sırası geçersiz.');
+        check(signatureOK(context(d),'share',hash(b.part),b.sig,d.candidateVoters[b.seat]),'Aday katkı imzası geçersiz.');
         const first=events(pkg,'Share').find(r=>r.args[0]===b.seat);
         if(first){
-            check(first.args[1]===json(b.part),'Bu görevli için başka bir katkı kaydedilmiş.');
+            check(first.args[1]===json(b.part),'Bu aday için başka bir katkı kaydedilmiş.');
             verify(pkg,{mode:'closed'});
+            await sync();
             return {tx:first.tx,height:first.height};
         }
-        return client.share(b.seat,b.part);
+        const res=await client.share(b.seat,b.part,b.sig);
+        await sync();
+        return res;
     }
-    if(path==='/api/admin'){
-        admin(b.key);
-        if(b.action==='invite'){
-            check(!frozen && await timestamp(p)<d.nomination,'Seçmen kayıt dönemi kapandı.');
-            const invite=token();db.prepare('INSERT INTO invites(digest,role) VALUES(?,?)').run(id(invite),'voter');
-            return {invite};
-        }
-        if(b.action==='advance'){
-            const t=await timestamp(p), next=[d.nomination,d.start,d.end].find(v=>v>t);check(next,'Takvim tamamlandı.');
-            await advance(p,next);return {};
-        }
-        if(b.action==='freeze')return client.freeze();
-        if(b.action==='close'){
-            if(!end){verify(pkg,{mode:'open'});await client.tx('close');}
-            const saved=fs.existsSync(file('anchor.json'))?read('anchor.json'):undefined;
-            const {checked}=await live(p,ctx,'closed',saved);
-            if(saved===undefined)write('anchor.json',checked.anchor);
-            return {};
-        }
-        if(b.action==='publish'){
-            const first=events(pkg,'Result')[0];
-            if(first){verify(pkg);return {tx:first.tx,height:first.height};}
-            return client.publish();
-        }
+    if(path==='/api/advance'){
+        const t=await timestamp(p), next=[d.nomination,d.start,d.end].find(v=>v>t);check(next,'Takvim tamamlandı.');
+        if(next===d.nomination)check(d.voters.length>=3,'Adaylık dönemine geçmek için en az 3 kayıtlı seçmen gerekli.');
+        if(next===d.start)check(d.candidates.length===3,'Oy vermeye geçmek için 3 aday başvurusu gerekli.');
+        await advance(p,next);
+        await sync();
+        return {};
     }
     throw Error('İşlem tanınmıyor.');
 }

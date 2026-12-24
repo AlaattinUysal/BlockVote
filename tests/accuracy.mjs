@@ -3,10 +3,10 @@ import {ZeroHash} from 'ethers';
 import {aggregate,audit,cipherHash,contribution,decrypt,json,prepare,tracker,verifyBallot} from '../src/protocol.mjs';
 import {events,verify} from '../src/ledger.mjs';
 import {seal,unlock} from '../src/vault.mjs';
-import {advance,fixture,signedVote,timestamp} from '../src/chain.mjs';
+import {advance,fixture,signedShare,signedVote,timestamp} from '../src/chain.mjs';
 
 export async function testClosingBlock(provider,relay){
-    const {ctx,client,voters,trustees,d}=await fixture(provider,relay,3);
+    const {ctx,client,voters,candidates,d}=await fixture(provider,relay,3);
     const signed=await Promise.all(voters.slice(0,2).map((v,i)=>signedVote(d,v,i)));
     const race=await Promise.all([1,0].map(i=>signedVote(d,voters[2],i)));
     async function enqueue(voter,{ballot,sig}){
@@ -43,15 +43,19 @@ export async function testClosingBlock(provider,relay){
     await advance(provider,d.end+1);
     await client.tx('close');
     const {total}=verify(await client.read(),{mode:'closed'});
-    await client.share(1,contribution(trustees[1].secret,total));
-    await assert.rejects(client.publish(),/İki görevli/);
-    await client.share(0,contribution(trustees[0].secret,total));
+    for(const seat of [2,1]){
+        const s=await signedShare(d,candidates[seat].wallet,seat,candidates[seat].secret,total);
+        await client.share(s.seat,s.part,s.sig);
+        await assert.rejects(client.publish(),/Üç aday/);
+    }
+    const last=await signedShare(d,candidates[0].wallet,0,candidates[0].secret,total);
+    await client.share(last.seat,last.part,last.sig);
     await client.publish();
     assert.deepEqual(verify(await client.read()).result,[1,1,0]);
-    console.log('PASS · aynı blokta iki farklı tercih, ilk oy sayıldı; ters görevli sırası 1/1/0');
+    console.log('PASS · aynı blokta iki farklı tercih, ilk oy sayıldı; ters aday sırası 1/1/0');
 }
 
-export async function additionalChecks(d,trustees,pkg,anchor){
+export async function additionalChecks(d,candidates,pkg,anchor){
     // Tüm 0–5 oy dağılımları için bağımsız beklenen sayılar. Her konum/aday için yeni şifreleme.
     const pool=Array.from({length:3},(_,candidate)=>Array.from({length:5},()=>{
         const {ballot,opening}=prepare(d,candidate);
@@ -68,7 +72,7 @@ export async function additionalChecks(d,trustees,pkg,anchor){
                 const total=aggregate(d,ballots);
                 const shuffled=aggregate(d,ballots.toReversed());
                 assert.deepEqual(total.map(c=>c.toJSONObject()),shuffled.map(c=>c.toJSONObject()));
-                const shares=trustees.map(t=>contribution(t.secret,total));
+                const shares=candidates.map(c=>contribution(c.secret,total));
                 assert.deepEqual(decrypt(d,total,shares,count),expected);
                 distributions++;
             }
@@ -89,10 +93,10 @@ export async function additionalChecks(d,trustees,pkg,anchor){
     const invalidChoices=[-1,3,1.5,null,'0'];
     for(const v of invalidChoices)assert.throws(()=>prepare(d,v),/aday seçin/);
     assert.throws(()=>verifyBallot({...d,title:d.title+' 2'},pool[0][0]),/başka seçime/);
-    assert.throws(()=>decrypt(d,aggregate(d,[]),[],0),/İki görevli/);
+    assert.throws(()=>decrypt(d,aggregate(d,[]),[],0),/Üç aday/);
     const empty=aggregate(d,[]),oneVote=aggregate(d,[pool[0][0]]);
-    assert.throws(()=>decrypt(d,oneVote,trustees.map(t=>contribution(t.secret,empty)),1),/ispatı/);
-    const credentials={role:'trustee',seat:0,secret:trustees[0].secret};
+    assert.throws(()=>decrypt(d,oneVote,candidates.map(c=>contribution(c.secret,empty)),1),/ispatı/);
+    const credentials={role:'voter',key:candidates[0].wallet.privateKey,secret:candidates[0].secret};
     const pass=crypto.randomUUID(),vault=await seal(credentials,pass);
     assert.deepEqual(await unlock(JSON.parse(json(vault)),pass),credentials);
     await assert.rejects(unlock(vault,crypto.randomUUID()),/açılamadı/);

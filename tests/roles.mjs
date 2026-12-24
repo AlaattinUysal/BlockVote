@@ -4,6 +4,9 @@ import path from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
 import {chromium} from 'playwright-core';
+import {Wallet} from 'ethers';
+import {context} from '../src/ledger.mjs';
+import {contribution,hash,signing} from '../src/protocol.mjs';
 import {unlock} from '../src/vault.mjs';
 
 const origin='http://127.0.0.1:4376';
@@ -11,21 +14,21 @@ const button=(page,action)=>page.locator('[data-action="'+action+'"]');
 const state=async()=>{const r=await fetch(origin+'/api/state');assert.equal(r.status,200);return r.json();};
 
 async function matrix(cards,vaults){
-    // Yalnız bu testin oluşturduğu yedi yerel şifreli kasayı sınar.
+    // Yalnız bu testin oluşturduğu beş yerel şifreli kasayı sınar.
     let opened=0,denied=0;
     for(const [i,card] of cards.entries()){
         for(const [j,passwordCard] of cards.entries()){
             const attempt=unlock(vaults[card.rol],passwordCard.parola);
             if(i===j){
                 const account=await attempt;
-                assert.equal(account.role,i<5?'voter':'trustee');
-                if(i>=5)assert.equal(account.seat,i-5);
+                assert.equal(account.role,'voter');
+                assert.equal(Boolean(account.secret),i<3);
                 opened++;
             }else{await assert.rejects(attempt,/Anahtar açılamadı/);denied++;}
         }
     }
-    assert.deepEqual([opened,denied],[7,42]);
-    console.log('PASS · 49 yerel kart/parola eşleşmesi: 7 kabul, 42 ret');
+    assert.deepEqual([opened,denied],[5,20]);
+    console.log('PASS · 25 yerel kart/parola eşleşmesi: 5 kabul (3 aday anahtarlı), 20 ret');
 }
 
 async function newPage(browser){
@@ -78,21 +81,19 @@ async function election(winner){
             await delay(250);
         }
         assert.ok(matched,'Ayrı test seçimi başlatılamadı.');
-        const {kartlar:cards,yönetici:admin}=await load('cards');
-        if(winner===1)await matrix(cards,await load('vaults'));
+        const loadedCards=await load('cards');
+        assert.ok(!('yönetici' in loadedCards));
+        const cards=loadedCards.kartlar, vaults=await load('vaults');
+        assert.equal(cards.length,5);
+        if(winner===1)await matrix(cards,vaults);
         chrome=await chromium.launch({channel:'chrome'});
         edge=await chromium.launch({channel:'msedge'});
         const first=await login(chrome,cards[0]),second=await login(edge,cards[1]);
         const signer=await first.locator('main code').innerText();
-        const official=await login(edge,cards[5]);
-        await nav(first,'trustee','Görevli işlemleri');
-        await first.getByText('Görevli anahtarınızla oturum açın.').waitFor();
-        assert.equal(await button(first,'share').count(),0);
-        await nav(official,'vote','Oy pusulası');
-        await official.getByRole('heading',{name:'Seçmen oturumu gerekli'}).waitFor();
-        assert.equal(await button(official,'prepare').count(),0);
-        const denied=await fetch(origin+'/api/admin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'close',key:''})});
-        assert.equal(denied.status,400);assert.match((await denied.json()).error,/Yönetici anahtarı/);
+        assert.equal(await first.locator('nav a[href="#admin"]').count(),0);
+        assert.equal(await first.locator('nav a[href="#trustee"]').count(),0);
+        const denied=await fetch(origin+'/api/admin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'close'})});
+        assert.equal(denied.status,400);
         const before=await state();assert.equal(before.closed,null);assert.equal(before.casts.length,0);assert.ok(before.time<before.d.end);
 
         const rival=await login(edge,cards[0]);
@@ -122,30 +123,45 @@ async function election(winner){
         assert.equal(await restored.locator('main code').first().innerText(),firstCode);
         assert.equal(await restored.getByRole('radio').count(),0);
         assert.equal((await state()).casts.length,2);
+
         const third=await login(chrome,cards[2]);await prepare(third,winner-1);await cast(third);
-        const adminPage=await newPage(chrome);await nav(adminPage,'admin','Seçim yönetimi');
-        await adminPage.fill('#adminKey',admin);await button(adminPage,'admin-advance').click();await button(adminPage,'admin-close').click();
-        await adminPage.getByRole('heading',{name:'Sayım',exact:true}).waitFor();
-        // Kapalı sandıkta bir seçmen hâlâ yalnızca görevli oturumu açma ekranını görür.
-        await nav(first,'trustee','Görevli işlemleri');await first.getByText('Görevli anahtarınızla oturum açın.').waitFor();
-        assert.equal(await button(first,'share').count(),0);assert.deepEqual((await state()).shares,[]);
-        for(const [i,browser] of [chrome,edge].entries()){
-            const trustee=await login(browser,cards[i+5]);await button(trustee,'share').click();
-            await trustee.getByText(/Katkınız kaydedildi/).waitFor();
+        const nonCand=await login(edge,cards[3]);
+        await nav(nonCand,'home','Seçim merkezi');
+        await button(nonCand,'advance').click();
+        await nav(nonCand,'result','Seçim sonuçları');
+        await nonCand.getByRole('heading',{name:'Sayım',exact:true}).waitFor();
+        assert.equal(await button(nonCand,'share').count(),0);
+        assert.deepEqual((await state()).shares,[]);
+
+        // Aday olmayan seçmenin imzasıyla gönderilen sahte sayım katkısı reddedilmeli.
+        const closedState=await state();
+        const nonCandWho=await unlock(vaults[cards[3].rol],cards[3].parola);
+        const cand0Who=await unlock(vaults[cards[0].rol],cards[0].parola);
+        const {aggregate}=await import('../src/protocol.mjs');
+        const pkg=await (await fetch(origin+'/api/package')).json();
+        const total=aggregate(closedState.d,pkg.records.filter(r=>r.type==='Cast').map(r=>JSON.parse(r.args[3])));
+        const fakePart=contribution(cand0Who.secret,total);
+        const fakeSig=await new Wallet(nonCandWho.key).signMessage(signing(context(closedState.d),'share',hash(fakePart)));
+        const forged=await fetch(origin+'/api/share',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({seat:0,part:fakePart,sig:fakeSig})});
+        assert.equal(forged.status,400);
+
+        for(const [i,page] of [first,second,third].entries()){
+            await nav(page,'result','Seçim sonuçları');
+            await button(page,'share').click();
+            if(i<2)await page.locator('main').getByText(/Katkınız kaydedildi/).waitFor();
+            else await page.getByRole('heading',{name:'Doğrulanmış sonuç',exact:true}).waitFor();
         }
-        await adminPage.reload();await adminPage.fill('#adminKey',admin);await button(adminPage,'admin-publish').click();
-        await adminPage.getByRole('heading',{name:'Sonuç açıklandı'}).waitFor();
         const expected=winner===1?[1,2,0]:[0,1,2];
         const names=['Deniz Arın','Ekin Yalın','Meriç Işık'];
-        await nav(adminPage,'result','Seçim sonuçları');
-        await adminPage.getByText('En yüksek oy · '+names[winner],{exact:true}).waitFor();
-        assert.deepEqual(await adminPage.locator('.results b').allTextContents(),names);
-        assert.deepEqual((await adminPage.locator('.results span').allTextContents()).map(s=>parseInt(s,10)),expected);
-        await button(adminPage,'verify').click();await adminPage.getByText(/3 pusulanın yetkisi/).waitFor();
+        await nonCand.reload();
+        await nonCand.getByText('En yüksek oy · '+names[winner],{exact:true}).waitFor();
+        assert.deepEqual(await nonCand.locator('.results b').allTextContents(),names);
+        assert.deepEqual((await nonCand.locator('.results span').allTextContents()).map(s=>parseInt(s,10)),expected);
+        await button(nonCand,'verify').click();await nonCand.getByText(/3 pusulanın yetkisi/).waitFor();
         const cli=spawnSync(process.execPath,['scripts/verify.mjs','--anchor',path.join(data,'anchor.json')],{env,encoding:'utf8',windowsHide:true});
         assert.equal(cli.status,0);
         names.forEach((name,i)=>assert.ok(cli.stdout.split(/\r?\n/).includes(name+' '+expected[i])));
-        console.log('PASS · Chrome '+chrome.version()+' / Edge '+edge.version()+' · makbuz, tek oy, rol sınırı ve yedek · '+names[winner]+' '+expected.join('/'));
+        console.log('PASS · Chrome '+chrome.version()+' / Edge '+edge.version()+' · makbuz, tek oy, aday rol sınırı ve yedek · '+names[winner]+' '+expected.join('/'));
     }finally{
         await Promise.all([chrome?.close(),edge?.close()]);
         if(matched)assert.equal(spawnSync(process.execPath,['scripts/control.mjs','stop'],{env,stdio:'ignore',windowsHide:true}).status,0);

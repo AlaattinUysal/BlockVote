@@ -1,13 +1,13 @@
 # İki kişiyle beş dakikalık gösterim
 
-Hazır demoyu başlatın. İki seçmen ve iki görevli kartını ayrı tarayıcı profillerinde açın. Süreyi kısaltmak için diğer üç seçmenin oyunu önceden kullanabilirsiniz. A, B, A, C, B dizisini göstermek için her kartın hangi adayı kullanacağını önceden belirleyin. Demo başlangıcında sandık boştur.
+Hazır demoyu başlatın. Beş seçmen kartından ilk üçü aynı zamanda adaydır ve sayım anahtarını birlikte (3/3) tutar. Ayrı yönetici veya görevli kartı yoktur. A, B, A, C, B dizisini göstermek için her kartın hangi adayı kullanacağını önceden belirleyin. Demo başlangıcında sandık boştur.
 
 | Süre | Gösteren | İşlem |
 | --- | --- | --- |
 | 0:00–1:00 | Birinci kişi | İlk seçmenle aday seçip şifreli pusulayı hazırlayın. Parmak izini gösterin. **Bu pusulayı denetle** ile açılışı indirin ve okunabilen tercihi kontrol edin. Yeni pusulada takip kodunun değiştiğini gösterin. |
 | 1:00–2:00 | Birinci kişi | **Oyumu gönder** deyin. Gerçek blok numarası ve makbuzu gösterin. Aynı yetkiyle pusulaya dönün. Kayıtlı oy ekranı gelir. Ham istekle iki farklı pusulayı aynı anda gönderen test için `npm.cmd run browser` kullanılır. |
-| 2:00–3:00 | İkinci kişi | Başka bir oturumda takip kodunu sorgulayın. **Zincir kayıtları** ekranında işlem kimliği ve şifreli kayıt özetini bulun. Beş oy tamamlanınca yönetici anahtarıyla saati bitişe taşıyın ve seçimi kapatın. |
-| 3:00–4:00 | İkinci kişi | İki görevli profilinde kapanış blok hash'ini karşılaştırın ve ayrı ayrı katkı sunun. Yönetimden sonucu yayımlayın. **Sonuçlar** ekranında 2–2–1 beraberliğini ve beş pusulayı denetleyin. |
+| 2:00–3:00 | İkinci kişi | Başka bir oturumda takip kodunu sorgulayın. **Zincir kayıtları** ekranında işlem kimliği ve şifreli kayıt özetini bulun. Beş oy tamamlanınca **Seçim merkezi → Demo saatini ilerlet** ile bitişe geçin; seçim otomatik kapanır. |
+| 3:00–4:00 | İkinci kişi | İlk üç seçmen (adaylar) **Sonuçlar** ekranından ayrı ayrı kapanış hash'ini doğrulayıp katkı sunar. Üçüncü katkıdan sonra sonuç otomatik yayımlanır. 2–2–1 beraberliğini ve beş pusulayı denetleyin. |
 | 4:00–5:00 | Birlikte | Web'i kapatıp zincirden doğrulayın. Aynı toplam oy sayısını koruyan değişikliğin reddedildiğini ve orijinalin tekrar geçtiğini gösterin. |
 
 ```powershell

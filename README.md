@@ -1,6 +1,6 @@
 # BlockVote
 
-Türkçe, tek makamlı bir sınıf seçimi. Her seçmen üç adaydan birini tarayıcısında şifreler. Yerel EVM şifreli pusulayı, ispatları ve seçmen imzasını saklar. İki görevli kapanıştan sonra toplamı açar.
+Türkçe, tek makamlı bir sınıf seçimi. Her seçmen üç adaydan birini tarayıcısında şifreler. Yerel EVM şifreli pusulayı, ispatları ve seçmen imzasını saklar. **Ayrı bir yönetici veya görevli rolü yoktur:** aday olan üç seçmen sayım anahtarını 3/3 olarak birlikte tutar; dondurma, kapanış ve sonuç yayımlama takvim/katkı tamamlanınca otomatik gerçekleşir.
 
 ## Windows'ta ilk çalıştırma
 
@@ -10,13 +10,13 @@ Node.js 24.x (npm dahil) kurulu olmalı. ZIP'i yazılabilir bir klasöre çıkar
 powershell -ExecutionPolicy Bypass -File .\Baslat.ps1
 ```
 
-Uygulamayı **http://127.0.0.1:4173** adresinde açın. Düğüm **http://127.0.0.1:8545** üzerinde çalışır. Hazır demo beş kayıtlı seçmen, üç imzalı adaylık, iki görevli ve boş sandıkla başlar. İkinci bir PowerShell penceresinde yerel rol kartlarını okuyun.
+Uygulamayı **http://127.0.0.1:4173** adresinde açın. Düğüm **http://127.0.0.1:8545** üzerinde çalışır. Hazır demo beş kayıtlı seçmen (ilk üçü aday ve sayım anahtarı sahibi) ve boş sandıkla başlar. İkinci bir PowerShell penceresinde yerel rol kartlarını okuyun.
 
 ```powershell
 Get-Content -Raw -Encoding utf8 .\.local\cards.json
 ```
 
-**Kayıt ve oturum** ekranında bir kart seçip parolasını girin. İkinci seçmen için ayrı bir tarayıcı profili kullanın. Gözlemci oturum açmadan makbuz sorgulayabilir. Yönetici kart dosyasındaki yönetici anahtarıyla takvimi ilerletir, seçimi kapatır ve doğrulanmış toplamı yayımlar. Görevliler ayrı oturumlarda katkı verir. Açık tercih, seçim yetkisi ve şifre çözme anahtarı farklı bilgilerdir.
+**Kayıt ve oturum** ekranında bir seçmen kartı seçip parolasını girin. İkinci seçmen için ayrı bir tarayıcı profili kullanın. Gözlemci oturum açmadan makbuz sorgulayabilir. Seçim takvimi yerel testte **Seçim merkezi → Demo saatini ilerlet** düğmesiyle ilerletilir; dondurma, kapanış ve sonuç yayımlama otomatiktir. Kapanıştan sonra üç aday **Sonuçlar** ekranından katkı sunar. Açık tercih, seçim yetkisi ve şifre çözme anahtarı farklı bilgilerdir.
 
 ## Kayıt ve adaylıktan başlamak
 
@@ -26,10 +26,10 @@ Yeni bir proje kopyasında aşağıdaki komutu çalıştırın. Aynı veri klas�
 powershell -ExecutionPolicy Bypass -File .\Baslat.ps1 -Temiz
 ```
 
-1. Kart dosyasında beş seçmen ve iki görevli daveti bulunur. Her katılımcı **Davetle kayıt** bölümünde kendi parolasını belirler. Anahtar cihazda üretilir. **Şifreli anahtarı indir** ile yedek alın. Yenilemeden sonra parolayla açın veya **Yedekten geri yükle** bölümünü kullanın. Ortak cihazda **Çıkış yap** yerel anahtar kopyasını siler.
-2. Yönetimden **Demo saatini ilerlet** ile adaylık başlangıcına geçin. Üç ayrı kayıtlı seçmen **Kayıt ve oturum → Adaylık başvurusu** üzerinden kurgusal adlarını imzalasın.
-3. Saati oy verme başlangıcına taşıyın ve **Tanımı dondur** düğmesine basın. Üç aday ve iki farklı görevli gerekir. Bu andan itibaren pusula açılır.
-4. Seçim bitişine geçin, **Seçimi kapat** işlemini tamamlayın. Görevliler **Kapanışı doğrula ve katkı sun** işlemini yapınca yönetici sonucu yayımlayabilir.
+1. Kart dosyasında beş seçmen daveti bulunur. Her katılımcı **Davetle kayıt** bölümünde kendi parolasını belirler. Anahtar cihazda üretilir. **Şifreli anahtarı indir** ile yedek alın. Yenilemeden sonra parolayla açın veya **Yedekten geri yükle** bölümünü kullanın. Ortak cihazda **Çıkış yap** yerel anahtar kopyasını siler.
+2. **Seçim merkezi → Demo saatini ilerlet** ile adaylık başlangıcına geçin. Üç ayrı kayıtlı seçmen **Kayıt ve oturum → Adaylık başvurusu** üzerinden kurgusal adlarını imzalasın. Bu adımda her aday kendi şifreleme anahtarını tarayıcısında üretir ve yedeğini tekrar indirir.
+3. Saati oy verme başlangıcına taşıyın. Üç aday hazır olduğunda tanım otomatik dondurulur ve pusula açılır.
+4. Seçim bitişine geçin; seçim otomatik kapanır. Üç adayın tamamı **Sonuçlar → Kapanışı doğrula ve katkı sun** işlemini yapınca sonuç otomatik yayımlanır.
 
 İlk kurulumdan önce başlık ve süreleri değiştirmek için `config.example.ps1` dosyasını kendi PowerShell oturumunuzda çalıştırabilirsiniz. Normal takvimde aşama sınırlarını blok zamanı belirler. Demo saati yalnızca yerel düğümü ilerletir.
 
@@ -55,7 +55,7 @@ Tarayıcı testi her çalışmada ayrı bir `.browser-test-…` klasörü ve 427
 
 | Sınanan durum | Başarı ölçütü |
 | --- | --- |
-| Üç aday, sıfır ile beş arasında oy | Olası 56 toplam dağılımının her birinde iki görevlinin açtığı sayılar bağımsız beklenen üç sayıyla eşleşir. |
+| Üç aday, sıfır ile beş arasında oy | Olası 56 toplam dağılımının her birinde üç adayın açtığı sayılar bağımsız beklenen üç sayıyla eşleşir. |
 | Aynı seçmenden aynı blokta iki farklı tercih | İlk işlemin makbuzu başarılı, ikincisininki başarısızdır. Sandıkta yalnız ilk pusulanın takip kodu ve tercihi sayılır. |
 | Bitişten önce gönderilmiş, bekleyen işlem | Bitişten bir saniye önceki blok kabul eder. Tam bitiş saniyesindeki blok reddeder ve seçmen yetkisi kullanılmamış kalır. |
 | Zincir okunurken yeni oy gelmesi | Gözlemci başladığı yüksekliğin kayıtlarını ve aynı yükseklikteki sözleşme durumunu karşılaştırır. |
@@ -64,7 +64,7 @@ Tarayıcı testi her çalışmada ayrı bir `.browser-test-…` klasörü ve 427
 
 56 dağılım kriptografi katmanında sınanır. Ayrı zincir ve tarayıcı testleri kayıt, takvim, kullanıcı oturumları ve makbuzları kapsar. Performans sütunlarının ölçüm sınırları [ölçüm tablosunda](measurements/SONUCLAR.md) açıklanmıştır.
 
-İndirilen bir pakette sayım aritmetiğini ikinci bir uygulamayla kontrol etmek için Python 3.8+ ile `python tests/tally_oracle.py sandik.json` çalıştırabilirsiniz. Bu test Python standart kütüphanesiyle üç şifreli sütunu birleştirir ve yayımlanmış iki görevli katkısıyla sayıları çıkarır. Seçmen imzalarını, zamanları ve kriptografik ispatları denetleyen tam araç `scripts/verify.mjs` dosyasıdır.
+İndirilen bir pakette sayım aritmetiğini ikinci bir uygulamayla kontrol etmek için Python 3.8+ ile `python tests/tally_oracle.py sandik.json` çalıştırabilirsiniz. Bu test Python standart kütüphanesiyle üç şifreli sütunu birleştirir ve yayımlanmış üç aday katkısıyla sayıları çıkarır. Seçmen imzalarını, zamanları ve kriptografik ispatları denetleyen tam araç `scripts/verify.mjs` dosyasıdır.
 
 **14 Aralık 2026 doğrulaması.** Temiz Windows kurulumunda her iki tarayıcı akışı geçti. 1.000 ayrı seçmen yetkisinin 1.000 makbuzu oluştu. Sonuç 334 / 333 / 333 çıktı. Tam doğrulayıcı ile ayrı Python hesabı aynı üç sayıyı buldu. Dışa aktarılan pakette yalnız yayımlanan sonucu 333 / 334 / 333 yapmak doğrulamayı son adımda durdurdu. Ölçüm tek gönderenle alındı. Aynı makinede başka kabul testleri de çalışıyordu. Uzun koşuda Ganache test düğümü bir Node dinleyici sayısı uyarısı verdi. Koşu ve sonuç doğrulaması tamamlandı.
 

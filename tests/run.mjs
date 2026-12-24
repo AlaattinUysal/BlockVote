@@ -5,9 +5,9 @@ import {fork} from 'node:child_process';
 import {once} from 'node:events';
 import {additionalChecks,testClosingBlock} from './accuracy.mjs';
 import {Wallet,ZeroHash} from 'ethers';
-import {advance,fixture,rpc,signedVote} from '../src/chain.mjs';
+import {advance,fixture,rpc,signedShare,signedVote} from '../src/chain.mjs';
 import {context,events,live,verify,Incomplete} from '../src/ledger.mjs';
-import {audit,cipherHash,contribution,hash,json,prepare,signing,tracker,verifyBallot} from '../src/protocol.mjs';
+import {audit,cipherHash,hash,json,newCandidateKey,prepare,signing,tracker,verifyBallot} from '../src/protocol.mjs';
 const bench=process.argv.includes('--bench');
 const node=fork(new URL('./evm.mjs',import.meta.url),[],{windowsHide:true});
 const stopped=once(node,'exit');
@@ -18,7 +18,7 @@ const results=[];
 const clone=structuredClone;
 async function run(n,round,negative){
     console.log('Başladı:',n,'seçmen, koşu',round);
-    const {ctx,client,voters,trustees,d}=await fixture(p,signer,n);
+    const {ctx,client,voters,candidates,d}=await fixture(p,signer,n);
     const sequence=n===3?[0,1,0]:n===5?[0,1,0,2,1]:Array.from({length:n},(_,i)=>i%3);
     if(bench)console.log('Kayıt ve dondurma tamamlandı:',n);
     const expected=[0,0,0],rows=[];
@@ -31,7 +31,7 @@ async function run(n,round,negative){
         await client.tx('spoil',v.address,key,await v.signMessage(signing(context(d),'audit',key)));
         await assert.rejects(client.cast(d,v.address,first.ballot,first.sig));
         await assert.rejects(client.register(Wallet.createRandom().address));
-        await assert.rejects(client.nominate(v.address,'Geç',first.sig));
+        await assert.rejects(client.nominate(v.address,'Geç',newCandidateKey().public,first.sig));
         const bad=clone(second.ballot);bad.answers[0].overall_proof[0].response='0';
         await assert.rejects(client.cast(d,v.address,bad,second.sig));
         await assert.rejects(client.cast(d,v.address,second.ballot,first.sig));
@@ -82,14 +82,19 @@ async function run(n,round,negative){
     if(bench)console.log('Kapanış kaydedildi:',n);
     const begin=performance.now(), closed=verify(await client.read(),{mode:'closed'}),tallyMs=performance.now()-begin;
     const opening=performance.now();
-    for(const [i,t] of trustees.entries()){
-        const part=contribution(t.secret,closed.total);
+    for(const [i,c] of candidates.entries()){
+        const {part,sig}=await signedShare(d,c.wallet,i,c.secret,closed.total);
         if(negative && i===0){
-            const broken=clone(part);broken[0].proof.response='0';await assert.rejects(client.share(0,broken));
+            const broken=clone(part);broken[0].proof.response='0';
+            const brokenSig=await c.wallet.signMessage(signing(context(d),'share',hash(broken)));
+            await assert.rejects(client.share(0,broken,brokenSig));
+            const wrongSig=await candidates[1].wallet.signMessage(signing(context(d),'share',hash(part)));
+            await assert.rejects(client.share(0,part,wrongSig));
             await assert.rejects(client.publish());
         }
-        await client.share(i,part);
-        if(bench)console.log('Görevli katkısı:',i+1);
+        await client.share(i,part,sig);
+        if(negative && i===1)await assert.rejects(client.publish());
+        if(bench)console.log('Aday katkısı:',i+1);
     }
     await client.publish();
     const openMs=performance.now()-opening, vStart=performance.now(),{pkg,checked}=await live(p,ctx,'result',closed.anchor);
@@ -109,7 +114,7 @@ async function run(n,round,negative){
         const missing=clone(pkg);missing.records=missing.records.filter(r=>r.type!=='Share'&&r.type!=='Result');assert.throws(()=>verify(missing),Incomplete);
         assert.deepEqual(verify(pkg).result,expected);
     }
-    if(negative && n===5)await additionalChecks(d,trustees,pkg,closed.anchor);
+    if(negative && n===5)await additionalChecks(d,candidates,pkg,closed.anchor);
     const quant=(field,k)=>rows.map(r=>r[field]).sort((a,b)=>a-b)[Math.max(0,Math.ceil(k*n)-1)]??0;
     const row={n,round,result:expected,votesPerSec:n*1000/votingMs,clientMedian:quant('latency',.5),clientP95:quant('latency',.95),encMedian:quant('encMs',.5),proofMedian:quant('proofMs',.5),receiptMedian:quant('receiptMs',.5),gasMedian:quant('gas',.5),tallyMs,openMs,verifyMs,rows};
     console.log('PASS',n,'oy',expected.join('/'),Math.round(votingMs)+' ms');return row;
