@@ -10,6 +10,10 @@ const conf=read('operator.json'), ctx=read('election.json'), p=privilegedRpc(), 
 const client=ledgerClient(p,ctx,new Wallet(conf.relay,p));
 let serial=Promise.resolve();
 const files={'/':['web/index.html','text/html'],'/style.css':['web/style.css','text/css'],'/app.js':['build/app.js','text/javascript']};
+for(const name of ['chivo-latin','chivo-latin-ext','chivo-mono-latin','chivo-mono-latin-ext']){
+    const font=name+'-wght-normal.woff2';
+    files['/fonts/'+font]=['web/fonts/'+font,'font/woff2'];
+}
 const receipt=r=>({tx:r.tx,height:r.height,code:tracker(JSON.parse(r.args[3]))});
 async function sync(){
     let pkg=await client.read(), d=definition(pkg);

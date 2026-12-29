@@ -16,7 +16,7 @@ Uygulamayı **http://127.0.0.1:4173** adresinde açın. Düğüm **http://127.0.
 Get-Content -Raw -Encoding utf8 .\.local\cards.json
 ```
 
-**Kayıt ve oturum** ekranında bir seçmen kartı seçip parolasını girin. İkinci seçmen için ayrı bir tarayıcı profili kullanın. Gözlemci oturum açmadan makbuz sorgulayabilir. Seçim takvimi yerel testte **Seçim merkezi → Demo saatini ilerlet** düğmesiyle ilerletilir; dondurma, kapanış ve sonuç yayımlama otomatiktir. Kapanıştan sonra üç aday **Sonuçlar** ekranından katkı sunar. Açık tercih, seçim yetkisi ve şifre çözme anahtarı farklı bilgilerdir.
+**Oturum aç → Rol kartı** ekranında bir seçmen kartı seçip parolasını girin. İkinci seçmen için ayrı bir tarayıcı profili kullanın veya **Oturumum → Çıkış yap** ile kart değiştirin. Gözlemci oturum açmadan **Makbuz** ekranından sorgulama yapabilir. Hazır demoda tüm oylar verildikten sonra **BlockVote → Demo saatini ilerlet → Evet, ilerlet** yoluyla oylamayı bitirin. Kapanıştan sonra ilk üç seçmen **Sonuçlar** ekranından katkı sunar. Üçüncü katkıda sonuç otomatik yayımlanır.
 
 ## Kayıt ve adaylıktan başlamak
 
@@ -27,7 +27,7 @@ powershell -ExecutionPolicy Bypass -File .\Baslat.ps1 -Temiz
 ```
 
 1. Kart dosyasında beş seçmen daveti bulunur. Her katılımcı **Davetle kayıt** bölümünde kendi parolasını belirler. Anahtar cihazda üretilir. **Şifreli anahtarı indir** ile yedek alın. Yenilemeden sonra parolayla açın veya **Yedekten geri yükle** bölümünü kullanın. Ortak cihazda **Çıkış yap** yerel anahtar kopyasını siler.
-2. **Seçim merkezi → Demo saatini ilerlet** ile adaylık başlangıcına geçin. Üç ayrı kayıtlı seçmen **Kayıt ve oturum → Adaylık başvurusu** üzerinden kurgusal adlarını imzalasın. Bu adımda her aday kendi şifreleme anahtarını tarayıcısında üretir ve yedeğini tekrar indirir.
+2. Ana sayfada **Demo saatini ilerlet → Evet, ilerlet** ile adaylık başlangıcına geçin. Üç ayrı kayıtlı seçmen **Oturumum → Adaylık başvurusu** üzerinden kurgusal adlarını imzalasın. Bu adımda her aday kendi şifreleme anahtarını tarayıcısında üretir ve yedeğini tekrar indirir.
 3. Saati oy verme başlangıcına taşıyın. Üç aday hazır olduğunda tanım otomatik dondurulur ve pusula açılır.
 4. Seçim bitişine geçin; seçim otomatik kapanır. Üç adayın tamamı **Sonuçlar → Kapanışı doğrula ve katkı sun** işlemini yapınca sonuç otomatik yayımlanır.
 
@@ -59,7 +59,7 @@ Tarayıcı testi her çalışmada ayrı bir `.browser-test-…` klasörü ve 427
 | Aynı seçmenden aynı blokta iki farklı tercih | İlk işlemin makbuzu başarılı, ikincisininki başarısızdır. Sandıkta yalnız ilk pusulanın takip kodu ve tercihi sayılır. |
 | Bitişten önce gönderilmiş, bekleyen işlem | Bitişten bir saniye önceki blok kabul eder. Tam bitiş saniyesindeki blok reddeder ve seçmen yetkisi kullanılmamış kalır. |
 | Zincir okunurken yeni oy gelmesi | Gözlemci başladığı yüksekliğin kayıtlarını ve aynı yükseklikteki sözleşme durumunu karşılaştırır. |
-| Kabul yanıtının tarayıcıya ulaşmaması | Aynı istek ilk makbuza döner. Kayıt, görevli katkısı ve kapanışın yeniden denenmesi ikinci bir zincir kaydı oluşturmaz. |
+| Kabul yanıtının tarayıcıya ulaşmaması | Aynı istek ilk makbuza döner. Kayıt, aday katkısı ve kapanışın yeniden denenmesi ikinci bir zincir kaydı oluşturmaz. |
 | Kapalı web ve çevrimdışı paket | CLI gerçek sonucu yeniden hesaplar. Oy sayısı sabitken adaylar arasında bir oy kaydırılması doğrulamayı durdurur. |
 
 56 dağılım kriptografi katmanında sınanır. Ayrı zincir ve tarayıcı testleri kayıt, takvim, kullanıcı oturumları ve makbuzları kapsar. Performans sütunlarının ölçüm sınırları [ölçüm tablosunda](measurements/SONUCLAR.md) açıklanmıştır.
@@ -83,11 +83,11 @@ node scripts/verify.mjs --package sandik.json --anchor .local/anchor.json
 
 ## Kurulum sorunları
 
-- **Yönetici veya seçmen girişi reddediliyor.** Açık seçimin kendi veri klasöründeki kartı kullanın. Hazır demo kartı parola, temiz seçim kartı davet içerir.
+- **Seçmen girişi reddediliyor.** Açık seçimin kendi veri klasöründeki kartı kullanın. Hazır demo kartı parola, temiz seçim kartı davet içerir.
 - **Port kullanımda.** Önce ilgili kopyada `npm.cmd run stop` çalıştırın veya `BLOCKVOTE_PORT` ile `BLOCKVOTE_RPC_PORT` değerlerini birlikte değiştirin. Tarayıcıda tam olarak `127.0.0.1` adresini kullanın.
 - **Yerel zincir yanıt vermiyor.** `.local/chain.log` dosyasını inceleyin. Çalışan web'i durdurup aynı klasörden başlatın. Kabul edilen oylar zincirden okunur. Yeniden kurulum için sandığı sıfırlamak gerekmez.
 - **µWS uyarısı.** Ganache bu Node sürümünde JavaScript ağ uygulamasına döner. Ölçümler bu yolla alındı.
-- **Temiz seçim eksik adayla oy zamanına geçti.** Takvim geri alınamaz. Üç adayın ve iki görevlinin kaydını tamamlayarak yeni seçim oluşturun. Sıfırlama öncesinde saklamak istediğiniz denetim paketini ve kapanış referansını dışarı alın.
+- **Temiz seçim eksik adayla oy zamanına geçti.** Takvim geri alınamaz. Yeni seçimde üç adayın kaydını adaylık dönemi bitmeden tamamlayın. Sıfırlama öncesinde saklamak istediğiniz denetim paketini ve kapanış referansını dışarı alın.
 
 [Beş dakikalık demo](docs/DEMO.md) · [Mimari ve güven varsayımları](docs/MIMARI.md) · [Ölçüm tablosu](measurements/SONUCLAR.md)
 

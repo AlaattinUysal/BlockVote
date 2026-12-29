@@ -113,6 +113,7 @@ async function election(winner){
         const download=first.waitForEvent('download');await button(first,'backup').click();
         const backup=path.join(data,'voter-backup.json');await (await download).saveAs(backup);
         const restored=await newPage(edge);
+        await button(restored,'yol-yedek').click();
         await restored.setInputFiles('#backupFile',backup);await restored.fill('#importPass',cards[1].parola);
         await button(restored,'restore').click();await restored.getByText(/Anahtar açılamadı/).waitFor();
         assert.equal(await button(restored,'backup').count(),0);
@@ -126,8 +127,9 @@ async function election(winner){
 
         const third=await login(chrome,cards[2]);await prepare(third,winner-1);await cast(third);
         const nonCand=await login(edge,cards[3]);
-        await nav(nonCand,'home','Seçim merkezi');
+        await nav(nonCand,'home','BlockVote, Seçim merkezi');
         await button(nonCand,'advance').click();
+        await button(nonCand,'advance-confirm').click();
         await nav(nonCand,'result','Seçim sonuçları');
         await nonCand.getByRole('heading',{name:'Sayım',exact:true}).waitFor();
         assert.equal(await button(nonCand,'share').count(),0);

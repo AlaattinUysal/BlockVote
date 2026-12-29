@@ -40,6 +40,7 @@ async function pageFor(card, mobile = false) {
     if (card) {
         await page.getByRole('link', { name: 'Kayıt ve oturum' }).click();
         if (clean) {
+            await page.locator('[data-action="yol-yedek"]').click();
             await page.setInputFiles('#backupFile', backups.get(card.rol)); await page.fill('#importPass', card.parola); await click(page, 'Yedeği aç');
         } else {
             await page.selectOption('#identity', card.rol); await page.fill('#demoPass', card.parola); await page.locator('[data-action="demo-login"]').click();
@@ -94,6 +95,7 @@ try {
         }
         async function advanceClock() {
             await observer.goto(origin + '/#home'); await observer.reload(); await click(observer, 'Demo saatini ilerlet');
+            await click(observer, 'Evet, ilerlet');
             await observer.getByText('Zincir durumu güncellendi.').waitFor();
         }
         await advanceClock();
@@ -199,6 +201,7 @@ try {
     assert.equal(new Set(original.casts.map(r => r.voter)).size, 5);
     assert.deepEqual(new Set(original.casts.map(r => r.voter)), new Set(castBodies.map(b => b.address)));
     await observer.getByRole('link', { name: 'Seçim merkezi' }).click(); await click(observer, 'Demo saatini ilerlet');
+    await click(observer, 'Evet, ilerlet');
     await wait(() => fs.existsSync(path.join(data, 'anchor.json')));
     const firstAnchor = load('anchor');
     fs.renameSync(path.join(data, 'anchor.json'), path.join(data, 'saved-anchor.json'));
@@ -219,7 +222,12 @@ try {
             const retry = await post('share', request); assert.equal(retry.status, 200); assert.equal(retry.data.tx, original.tx);
         }
         await click(page, 'Kapanışı doğrula ve katkı sun');
-        if (seat < 2) await page.getByText(/Katkınız kaydedildi/).waitFor();
+        if (seat < 2) {
+            await page.locator('main').getByText(/Katkınız kaydedildi/).waitFor();
+            const partial = await state();
+            assert.equal(partial.shares.length, seat + 1);
+            assert.equal(partial.result, null);
+        }
         else await page.getByText(/Beraberlik/).waitFor();
     }
     await wait(async () => (await state()).result?.join() === '2,2,1');

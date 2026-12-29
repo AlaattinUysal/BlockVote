@@ -4,16 +4,12 @@ import {context,live} from '../src/ledger.mjs';
 import {seal,unlock} from '../src/vault.mjs';
 
 const main=document.querySelector('main'), nav=document.querySelector('nav'), $=s=>document.querySelector(s);
-const sections={home:['⌂','Seçim merkezi'],account:['⚿','Kayıt ve oturum'],vote:['✓','Oy pusulası'],track:['⌕','Makbuz takibi'],result:['≡','Sonuçlar'],ledger:['▤','Zincir kayıtları']};
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const btn=(action,label,secondary=false)=>'<button data-action="'+action+'" class="'+(secondary?'secondary':'')+'">'+label+'</button>';
-const input=(key,label,type='text')=>'<label for="'+key+'">'+label+'</label><input id="'+key+'" type="'+type+'" autocomplete="off">';
-const panel=(title,body)=>'<section class="panel"><h2>'+title+'</h2>'+body+'</section>';
 const fmt=t=>new Date(t*1000).toLocaleString('tr-TR',{dateStyle:'medium',timeStyle:'short'});
 const val=id=>$('#'+id)?.value||'';
 let meta,s,user,sessionPass='',draft,auditNote='',receipt,observed,locked=false,screen,noticeTimer,lookup='',found;
 let localVault;
-function notify(msg){clearTimeout(noticeTimer);$('#notice').textContent=msg;if(msg)noticeTimer=setTimeout(()=>$('#notice').textContent='',8500);}
+function notify(msg,error=false){$('#notice').classList.toggle('error',error);clearTimeout(noticeTimer);$('#notice').textContent=msg;if(msg)noticeTimer=setTimeout(()=>$('#notice').textContent='',8500);}
 async function api(path,body){
     let r;try{r=await fetch('/api/'+path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:json(body)});}catch{throw Error('Bağlantı kesildi. Yeniden deneyin.');}
     const reply=await r.json();if(!r.ok)throw Error(reply.error);return reply;
@@ -25,63 +21,294 @@ const wallet=()=>new Wallet(user.key);
 const candidateSeat=()=>user?s.d.candidateVoters.indexOf(wallet().address):-1;
 const ownReceipt=()=>user && s.casts.find(r=>r.voter===wallet().address);
 const vaultKey=()=> 'blockvote:'+meta.contract;
-function clearSession(){user=null;sessionPass='';localVault=null;draft=null;receipt=null;found=undefined;lookup='';observed=null;auditNote='';sessionStorage.removeItem(vaultKey()+':pending');sessionStorage.removeItem(vaultKey()+':nomPending');}
-function home(){
-    const title=s.d.title.replace(/^BlockVote\s*•\s*/,''), action=s.result||s.closed?'result':s.frozen?'vote':'account';
-    return '<h1>Seçim merkezi</h1><div class="hero"><span class="tag">'+phase()+'</span><h2>'+esc(title)+'</h2><p>'+(!s.frozen?'Aşamalar takvim zamanına göre otomatik ilerler. Aday olan üç seçmen sayım anahtarını birlikte tutar.':s.closed?'Kapanış kaydını ve üç adayın sayım katkılarını inceleyin.':'Üç aday arasından seçiminizi yapın. Şifreli oyunuzu makbuzunuzla takip edin.')+'</p>'+btn('go-'+action,s.closed?'Sayımı incele':s.frozen?'Pusulaya git →':'Kayıt ve adaylık →')+'</div><div class="grid">'+[['Kayıtlı seçmen',s.d.voters.length],['Kabul edilen oy',s.casts.length],['Aday',s.d.candidates.length+' / 3']].map(([k,v])=>'<div class="card"><span>'+k+'</span><strong>'+v+'</strong></div>').join('')+'</div>'+panel('Seçim takvimi','<ul class="steps">'+[['Adaylık başlangıcı',s.d.nomination],['Oy verme başlangıcı',s.d.start],['Oy verme bitişi',s.d.end]].map(([k,v])=>'<li>'+k+'<time>'+fmt(v)+'</time></li>').join('')+'</ul>'+(s.time<s.d.end?'<p>Dondurma, kapanış ve sonuç yayımlama otomatiktir. Yerel test düğümünde beklememek için saati ileri alabilirsiniz.</p>'+btn('advance','Demo saatini ilerlet',true):''))+panel('Oyunuzu takip edin','<p>Makbuzdaki takip koduyla kabul kaydını başka bir oturumdan da bulabilirsiniz.</p>'+btn('go-track','Makbuz takibine git',true));
+function clearSession(){
+    loginPath=null;
+    verified=null;
+    audited=null;
+    confirmAdvance=false;
+    user=null;sessionPass='';localVault=null;draft=null;receipt=null;found=undefined;lookup='';observed=null;auditNote='';sessionStorage.removeItem(vaultKey()+':pending');sessionStorage.removeItem(vaultKey()+':nomPending');}
+
+const routes={
+    home:['Block','Vote','BlockVote, Seçim merkezi','BlockVote','Seçim merkezi'],
+    vote:['Pu','sula','Oy pusulası','Oy pusulası'],
+    track:['Mak','buz','Makbuz takibi','Makbuz'],
+    result:['Sonuç','lar','Seçim sonuçları','Sonuçlar','Sonuçlar'],
+    ledger:['Zin','cir','Zincir kayıtları','Zincir'],
+    account:['Otu','rum','Kayıt ve oturum','Oturum aç'],
+    offline:['Kop','tu','Bağlantı kurulamadı']
+};
+let scenario=0, loginPath=null, audited=null, busyAction='', verified=null;
+let logFilter='all', logPage=0, selectedTx='', confirmAdvance=false;
+const btn=(action,label,secondary=false)=>`<button type="button" data-action="${esc(action)}" class="${secondary?'secondary':''}">${esc(label)}</button>`;
+const actions=(...items)=>'<div class="actions">'+items.join('')+'</div>';
+const h2=text=>'<h2>'+esc(text)+'</h2>';
+const word=(text,error=false,label='')=>`<h2 class="word${error?' error':''}"${label?' aria-label="'+esc(label)+'"':''}>${esc(text)}</h2>`;
+const hint=text=>'<p class="hint">'+esc(text)+'</p>';
+const lead=text=>'<p class="lead">'+esc(text)+'</p>';
+const mono=text=>'<span class="mono">'+esc(text)+'</span>';
+const code=text=>'<code>'+esc(text)+'</code>';
+const input=(key,label,type='text')=>`<label for="${key}">${esc(label)}</label><input id="${key}" type="${type}" autocomplete="off">`;
+const list=rows=>'<div class="edge list">'+rows.join('')+'</div>';
+function row(action,title,detail,active,compact=false){
+    return `<button type="button" class="row${compact?' compact':''}" data-action="${esc(action)}" aria-pressed="${active}"><strong>${esc(title)}</strong><span class="meta${compact?' truncate':''}">${esc(detail)}</span></button>`;
 }
-function account(){
-    if(user){
-        const seat=candidateSeat(), isCand=seat>=0;
-        const primary=s.closed && isCand && !s.shares.includes(seat)?btn('go-result','Sayım katkısı sun'):btn('go-vote','Pusulaya git');
-        return '<h1>Oturumunuz</h1>'+panel(isCand?'Kayıtlı seçmen · Aday ('+esc(s.d.candidates[seat])+')':'Kayıtlı seçmen','<p>Seçime özgü yerel anahtarınız bu oturumda açık.</p><code>'+wallet().address+'</code><div class="actions">'+primary+btn('backup','Şifreli anahtarı indir',true)+btn('logout','Çıkış yap',true)+'</div>')+panel('Adaylık başvurusu',isCand?'<p>İmzalı başvurunuz ve aday şifreleme anahtarınız zincirde kayıtlı. Güncel şifreli anahtar yedeğinizi indirmeyi unutmayın.</p>':phase()==='Adaylık açık' && s.d.candidates.length<3?input('name','Kurgusal aday adı')+btn('nominate','Başvuruyu imzala'):s.d.candidates.length===3?'<p>Üç aday başvurusu tamamlandı.</p>':'<p>Adaylık başvuruları takvimdeki adaylık döneminde alınır.</p>');
+function facts(pairs,extra=''){
+    return '<dl class="numbers '+extra+'">'+pairs.map(([label,value])=>'<div><dt>'+esc(label)+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>';
+}
+function layout(route,left,right){
+    const [a,b,title]=routes[route],label=route==='account' && user?'Oturumunuz':title;
+    return `<h1 class="${route}" aria-label="${esc(label)}"><span aria-hidden="true">${a}</span><span aria-hidden="true">${b}</span></h1>
+    <div class="split"><section class="pane dark" aria-label="Bilgi ve seçenekler">${left}</section>
+    <section class="pane light ${route==='vote'?'first-mobile':''}" aria-label="İşlem ve sonuç" tabindex="-1">${right}</section></div>`;
+}
+function footer(title,subtitle,button){
+    return '<div class="foot"><p><strong>'+esc(title)+'</strong><span>'+esc(subtitle)+'</span></p>'+button+'</div>';
+}
+const scenarios=[
+    ['İkinci kez oy ver','oyunu değiştirme','Reddedildi','Her seçmenin tek oy hakkı var. Gönderilen ilk oy geçerlidir.','İlk oy','Sayılır','İkinci oy','Sandığa girmez'],
+    ['Başkasının yerine oy ver','kimlik taklidi','Reddedildi','Pusula kayıtlı seçmenin kendi anahtarıyla imzalanır.','Kayıtlı imza','Kabul edilir','Başka imza','Reddedilir'],
+    ['Süre dolunca oy ver','geç kalan oy','Reddedildi','Oy verme bitişine ulaşan blokta yeni oy kabul edilmez.','Süresinde','Kabul edilir','Süre dolunca','Sandığa girmez'],
+    ['Sandığı tek başına aç','tek aday','Kapalı','Sayım için üç adayın da katkısı gerekir.','İki katkı','Beklenir','Üç katkı','Toplam açılır'],
+    ['Sonucu değiştir','oy kaydırma','Yakalandı','Toplam oy aynı kalsa bile değişiklik denetimde ortaya çıkar.','Gerçek sonuç','Doğrulanır','Değiştirilen sonuç','Reddedilir']
+];
+function home(){
+    const [, ,answer,description,first,v1,second,v2]=scenarios[scenario];
+    const left=list(scenarios.map(([title,detail],i)=>row('scenario-'+i,title,detail,i===scenario)))+
+        footer('Oyunuz sandıkta mı?','Takip koduyla kontrol edin, oturum gerekmez',btn('go-track','Makbuzu sorgula',true));
+    const destination=s.closed?'result':phase()==='Oy verme açık'?'vote':'account';
+    const primary=btn('go-'+destination,{result:'Sayımı incele',vote:'Oy ver',account:'Oturuma git'}[destination]);
+    const clock=s.time<s.d.end?btn('advance','Demo saatini ilerlet',true):'';
+    const title=s.d.title.replace(/^BlockVote\s*•\s*/,'');
+    const summary=s.d.candidates.length+' aday · Kapanış '+fmt(s.d.end);
+    let response=word(answer,scenario!==3)+lead(description)+
+        facts([[first,esc(v1)],[second,esc(v2)]],scenario===3?'home-facts':'home-facts rejected');
+    if(confirmAdvance){
+        const warning=s.time<s.d.nomination?'Kayıt dönemi kapanacak.':
+            s.time<s.d.start?'Adaylık sona erecek. Üç adayın kaydını kontrol edin.':'Oy verme hemen bitecek.';
+        response=h2('Demo saatini ilerlet')+word('Onaylıyor musunuz?')+
+            '<p class="warning block">'+warning+' Bu işlem geri alınamaz.</p>'+
+            actions(btn('advance-confirm','Evet, ilerlet'),btn('cancel-confirm','Vazgeç',true));
     }
-    const names=Object.keys(meta.vaults), backup=localStorage.getItem(vaultKey());
-    return '<h1>Kayıt ve oturum</h1><p class="intro">Seçmen anahtarınızı bu cihazda açın veya davetinizle oluşturun.</p>'+
-       (names.length?panel('Sınıf demosu','<label for="identity">Rol kartı</label><select id="identity">'+names.map(n=>'<option>'+esc(n)+'</option>').join('')+'</select>'+input('demoPass','Kart parolası','password')+btn('demo-login','Oturum aç')+'<p>Kart parolaları kurulum klasöründeki <code>.local/cards.json</code> dosyasında.</p>'):'')+
-       (backup?panel('Bu tarayıcıdaki anahtar',input('savedPass','Anahtar parolası','password')+btn('saved-login','Anahtarımı aç')):'')+
-       panel('Davetle kayıt',input('invite','Tek kullanımlık davet','password')+input('password','Yeni anahtar parolası (en az 10 karakter)','password')+btn('register','Anahtar üret ve kaydol'))+
-       panel('Yedekten geri yükle',input('backupFile','Şifreli anahtar dosyası','file')+input('importPass','Dosya parolası','password')+btn('restore','Yedeği aç',true));
+    const controls=confirmAdvance?'':'<div class="clock-actions">'+primary+clock+'</div>';
+    const schedule='<details><summary>Seçim takvimi</summary>'+facts([
+        ['Adaylık başlangıcı',esc(fmt(s.d.nomination))],
+        ['Oy verme başlangıcı',esc(fmt(s.d.start))],
+        ['Oy verme bitişi',esc(fmt(s.d.end))]
+    ])+'</details>';
+    return layout('home',left,response+footer(title,summary,controls)+schedule);
+}
+function cipherRows(values,placeholder,openIndex){
+    return list(s.d.candidates.map((name,i)=>{
+        const value=values?.[i];
+        const pair=value?['alpha','beta'].map((part,j)=>`<span class="mono truncate" title="${esc(value[part])}">${j?'β':'α'} ${esc(value[part])}</span>`).join(''):mono(placeholder);
+        return '<div class="cipher"><div><strong>'+esc(name)+'</strong>'+pair+'</div>'+(openIndex===undefined?'':'<b class="digit">'+Number(i===openIndex)+'</b>')+'</div>';
+    }));
+}
+function choices(){
+    return h2('Adayınızı seçin')+'<fieldset class="edge list"><legend class="sr-only">Adaylar, tek tercih</legend>'+
+        s.d.candidates.map((name,i)=>`<label class="choice"><input name="pick" type="radio" value="${i}">${esc(name)}</label>`).join('')+'</fieldset>'+
+        actions(btn('prepare','Şifreli pusulayı hazırla'))+hint('Tercihiniz bu tarayıcıda şifrelenir. Hazırlamak oy göndermez.');
 }
 function vote(){
-    let body='<h1>Oy pusulası</h1><p class="intro">'+esc(s.d.title)+'</p>';
-    if(!user)return body+panel('Seçmen oturumu gerekli','<p>Oy vermek için bu seçime kayıtlı anahtarınızı açın.</p>'+btn('go-account','Oturum aç'));
-    const saved=ownReceipt();
-    if(saved)return body+panel('Oyunuz kaydedildi',receiptHTML(saved));
-    if(phase()!=='Oy verme açık')return body+panel(phase(),'<p>Oy verme işlemi bu aşamada kapalı.</p>');
-    if(draft)return body+panel('Şifreli pusulanız hazır','<p>Tercihiniz: <b>'+esc(s.d.candidates[draft.index])+'</b></p><p>Bu pusulanın takip kodu</p><code>'+esc(tracker(draft.ballot))+'</code><p>Denetim seçerseniz bu pusula açılır ve gönderime kapanır. Oy vermek için yeni bir pusula hazırlarsınız.</p><div class="actions">'+btn('cast','Oyumu gönder')+btn('audit','Bu pusulayı denetle',true)+btn('discard','Seçimimi değiştir',true)+'</div>');
-    return body+(auditNote?'<p class="note">'+esc(auditNote)+'</p>':'')+panel('Bir aday seçin','<fieldset><legend>Tek tercih</legend>'+s.d.candidates.map((c,i)=>'<label class="choice"><input type="radio" name="pick" value="'+i+'">'+esc(c)+'</label>').join('')+'</fieldset>'+btn('prepare','Şifreli pusulayı hazırla')+'<details><summary>Kriptografik ayrıntıları göster</summary><p>Cihazınız üç seçeneği ayrı ayrı şifreler ve toplamın bir olduğunu gösteren ispat üretir. Pusulayı denetlemek cihazın davranışını örnekleme yoluyla sınar.</p></details>');
+    const saved=ownReceipt()||receipt, preview=draft||audited;
+    const left=saved
+        ? h2('Şifreli pusulanız zincirde')+'<div class="code-note">Takip kodu'+code(saved.code)+'</div>'
+        : h2('Zincire giden')+cipherRows(preview?.ballot.answers[0].choices,'Şifre bekleniyor',audited?.index)+
+          '<div class="code-note">Takip kodu'+mono(preview?tracker(preview.ballot):'Pusula hazırlanınca oluşur')+'</div>';
+    let right;
+    if(user?.role!=='voter')right=h2('Seçmen oturumu gerekli')+word('Önce oturum')+lead('Oy vermek için bu seçime kayıtlı anahtarınızı açın.')+actions(btn('go-account','Oturum aç'));
+    else if(saved)right=h2('Zincir kabul etti')+word('Kaydedildi',false,'Oyunuz kaydedildi')+facts([['Blok',esc(saved.height)],['İşlem',mono(saved.tx)]])+
+        actions(btn('verify-receipt','Oyumu doğrula'),btn('copy','Kodu kopyala',true),btn('download-receipt','Makbuzu indir',true))+hint('Takip kodunu saklayın. Kod tercihinizi göstermez.');
+    else if(phase()!=='Oy verme açık')right=h2(phase())+word('Kapalı')+lead('Oy verme işlemi bu aşamada kapalı.')+actions(btn('go-result','Sonuçlara git'));
+    else if(busyAction==='cast')right=h2('İmzalanıyor ve zincire yazılıyor')+word('Gönderiliyor')+lead('Bu pencereyi kapatmayın. Yanıt gelmezse aynı pusulayı yeniden gönderebilirsiniz.');
+    else if(draft)right=h2('Pusulanız hazır, henüz gönderilmedi')+word(s.d.candidates[draft.index])+lead('Gönderirseniz oyunuz değişmez. Denetlerseniz bu pusula açılır, oy vermek için yenisini hazırlarsınız.')+
+        actions(btn('cast','Oyumu gönder'),btn('audit','Bu pusulayı denetle',true),btn('discard','Seçimimi değiştir',true));
+    else if(auditNote)right=h2('Denetim geçti, bu pusula artık gönderilemez')+word('Tutarlı')+lead(auditNote)+hint('Açılış dosyası tercihinizi gösterir. Paylaşmayın.')+actions(btn('new-ballot','Yeni pusula hazırla'))+'<div class="block">'+choices()+'</div>';
+    else right=choices();
+    return layout('vote',left,right);
 }
-function receiptHTML(r){return '<p>Takip kodu</p><code>'+esc(r.code)+'</code><p>Blok '+r.height+' · '+(s.closed?'Kapanış kümesine dahil':'Kabul edildi')+'</p><details><summary>İşlem ve seçim kimliği</summary><code>'+esc(r.tx)+'</code><p><code>'+esc(s.d.id)+'</code></p></details><div class="actions">'+btn('verify-receipt','Oyumu doğrula')+btn('copy','Kodu kopyala',true)+btn('download-receipt','Makbuzu indir',true)+'</div>';}
-function track(){return '<h1>Makbuz takibi</h1>'+panel('Kaydı sorgula',input('code','Pusula takip kodu')+btn('lookup','Kaydı bul')+(found===undefined?'':found?'<p class="note">Kayıt bulundu · Blok '+found.height+' · '+(s.closed?'Kapanış kümesine dahil':'Kabul edildi')+'</p><code>'+esc(found.tx)+'</code>':'<p class="note">Bu kodla eşleşen kabul kaydı bulunamadı.</p>'));}
-function result(){
-    const result=s.result, seat=candidateSeat();
-    let body;
-    if(result){
-        const leaders=s.d.candidates.filter((_,i)=>result[i]===Math.max(...result));
-        body='<div class="results">'+result.map((v,i)=>'<div><b>'+esc(s.d.candidates[i])+'</b><span>'+v+' oy · %'+(s.casts.length?100*v/s.casts.length:0).toLocaleString('tr-TR',{maximumFractionDigits:1})+'</span></div>').join('')+'</div>'+'<p class="note">'+(!s.casts.length?'Oy kullanılmadı. Kazanan yok.':leaders.length>1?'Beraberlik · '+leaders.map(esc).join(', '):'En yüksek oy · '+esc(leaders[0]))+'</p><p>Oranların paydası '+s.casts.length+' kabul edilmiş pusuladır. Küçük gruplarda toplamlar tercihleri gösterebilir.</p>';
-    }else if(!s.closed){
-        body='<p>Oy verme süresi dolduğunda seçim otomatik kapanır; ardından üç aday sayım katkısı sunar.</p>';
+function track(){
+    const recent=s.casts.slice(-5).reverse();
+    const left=h2('Takip kodunuz')+'<form id="lookup-form"><label class="sr-only" for="code">Pusula takip kodu</label><div class="lookup"><input id="code" class="mono" autocomplete="off" spellcheck="false" placeholder="Pusula takip kodu"><button type="submit" data-action="lookup">Kaydı bul</button></div></form>'+
+        hint('Oturum açmanız gerekmez. Kod tercihinizi göstermez.')+'<div class="block">'+h2('Sandıktaki pusulalar')+'</div>'+
+        list(recent.map(r=>row('receipt-'+r.tx,'Blok '+r.height,r.code,r.code===lookup,true)));
+    let right=h2('Zincirin yanıtı');
+    if(busyAction==='lookup')right+=word('Okunuyor')+lead('Kayıtlar doğrudan zincirden okunup doğrulanıyor.');
+    else if(found===undefined)right+=word('Kod girin')+lead('Makbuzdaki 43 karakterlik takip kodunu yapıştırın.');
+    else if(!found)right+=word('Kayıt yok',true)+lead('Bu kodla eşleşen kabul kaydı bulunamadı.')+hint('Büyük ve küçük harflere dikkat edin.');
+    else right+=word('Sandıkta')+lead('Kayıt bulundu · Blok '+found.height+' · Kabul edildi')+
+        facts([['Durum',s.closed?'Kapanış kümesine dahil':'Kabul edildi, kapanışı bekliyor'],['Takip kodu',mono(found.code)],['İşlem',code(found.tx)]])+
+        actions(btn('show-ledger','Zincirde göster'),btn('save-found','Makbuzu indir',true));
+    return layout('track',left,right);
+}
+
+
+const paths={
+    kart:['Rol kartı','sınıf demosu'],kayitli:['Bu tarayıcıdaki anahtar','daha önce girdiniz'],
+    davet:['Davetle kayıt','ilk kez'],yedek:['Yedekten geri yükle','şifreli dosya']
+};
+function account(){
+    const names=Object.keys(meta.vaults),hasSaved=Boolean(localStorage.getItem(vaultKey()));
+    const available=Object.keys(paths).filter(k=>(k!=='kart'||names.length)&&(k!=='kayitli'||hasSaved));
+    const path=available.includes(loginPath)?loginPath:hasSaved?'kayitli':names.length?'kart':'davet';
+    const left=h2('Nasıl gireceksiniz?')+list(available.map(k=>user?
+        '<div class="row"><strong>'+paths[k][0]+'</strong><span class="meta">'+paths[k][1]+'</span></div>':
+        row('yol-'+k,...paths[k],k===path)))+hint('Ortak cihazda işiniz bitince çıkış yapın. Çıkış, bu cihazdaki anahtar kopyasını siler.');
+    let right='';
+    if(user){
+        const seat=candidateSeat();
+        const isCandidate=seat>=0;
+        const primary=s.closed && isCandidate && !s.shares.includes(seat)
+            ?btn('go-result','Sayım katkısı sun'):btn('go-vote','Pusulaya git');
+        right=h2(isCandidate?'Kayıtlı seçmen · Aday ('+s.d.candidates[seat]+')':'Kayıtlı seçmen')+
+            word('Oturum açık')+facts([
+                ['İmza adresi',code(wallet().address)],
+                ['Oy hakkı',ownReceipt()?'Kullanıldı':'Kullanılmadı'],
+                ['Seçim dönemi',esc(phase())]
+            ]);
+        if(isCandidate){
+            right+=hint('İmzalı başvurunuz ve aday şifreleme anahtarınız zincirde kayıtlı. Güncel şifreli anahtar yedeğinizi saklayın.');
+        }else if(phase()==='Adaylık açık' && s.d.candidates.length<3){
+            right+=h2('Adaylık başvurusu')+input('name','Kurgusal aday adı, 2–40 karakter')+
+                actions(btn('nominate','Başvuruyu imzala'));
+        }
+        right+=actions(primary,btn('backup','Şifreli anahtarı indir',true),btn('logout','Çıkış yap',true));
     }else{
-        const statusList='<ul class="steps">'+s.d.candidates.map((c,i)=>'<li>'+esc(c)+'<span>'+(s.shares.includes(i)?'Katkı kaydedildi':'Bekleniyor')+'</span></li>').join('')+'</ul>';
-        const action=seat>=0?(!s.shares.includes(seat)?btn('share','Kapanışı doğrula ve katkı sun'):'<p class="note">Katkınız kaydedildi. Diğer adayların katkısı bekleniyor.</p>'):!user?btn('go-account','Aday oturumu aç',true):'<p>Yalnızca üç aday sayım katkısı sunabilir. Üçüncü katkı gelince sonuç otomatik yayımlanır.</p>';
-        body='<p>Üç adayın tamamının katkısı gelince sonuç otomatik yayımlanır.</p>'+statusList+action;
+        right=h2(paths[path][0]);
+        if(path==='kart')right+=lead('Sınıf demosu için size verilen kartı seçip parolasını girin.')+
+            '<label for="identity">Rol kartı</label><select id="identity">'+names.map(n=>'<option>'+esc(n)+'</option>').join('')+'</select>'+
+            input('demoPass','Kart parolası','password')+actions(btn('demo-login','Oturum aç'));
+        if(path==='kayitli')right+=lead('Anahtarınız burada şifreli duruyor. Parolanız onu yalnız bu sekmede açar.')+
+            input('savedPass','Anahtar parolası','password')+actions(btn('saved-login','Anahtarımı aç'));
+        if(path==='davet')right+=lead('Anahtarınız bu cihazda üretilir. Daveti bir kez kullanabilirsiniz.')+input('invite','Davet','password')+
+            input('password','Yeni parola, en az 10 karakter','password')+actions(btn('register','Anahtar üret ve kaydol'));
+        if(path==='yedek')right+=lead('Daha önce indirdiğiniz şifreli anahtar dosyasını açın.')+input('backupFile','Anahtar dosyası','file')+
+            input('importPass','Dosya parolası','password')+actions(btn('restore','Yedeği aç'));
+        right='<div class="form-body">'+right+'</div>';
     }
-    return '<h1>Seçim sonuçları</h1>'+panel(result?'Doğrulanmış sonuç':phase(),body)+panel('Bağımsız kontrol','<p>Katılım '+s.casts.length+' / '+s.d.voters.length+' kayıtlı seçmen. Aday katkısı '+s.shares.length+' / 3.</p>'+(s.closed?'<p>Kapanış bloğu '+s.closed+'</p><code>'+esc(s.closeHash)+'</code>':'')+'<div class="actions">'+btn('verify','Zincirden doğrula')+btn('export','Denetim paketini indir',true)+'</div>'+(observed?'<p class="note">'+esc(observed)+'</p>':''));
+    return layout('account',left,right);
 }
-function ledger(){return '<h1>Zincir kayıtları</h1><p class="intro">Sözleşmedeki işlemler, en yeniden en eskiye.</p>'+panel('İşlem geçmişi',s.logs.slice().reverse().map(r=>'<div class="record"><b>'+esc(({Created:'Seçim oluşturuldu',Registered:'Seçmen kaydı',Candidate:'İmzalı adaylık ve anahtar',Frozen:'Tanım donduruldu',Spoiled:'Pusula denetimi',Cast:'Şifreli oy',Closed:'Kapanış',Share:'Aday sayım katkısı',Result:'Sonuç kaydı'})[r.type])+'</b> · Blok '+r.height+'<code>'+esc(r.tx)+'</code>'+(r.digest?'<small>Kayıt özeti</small><code>'+esc(r.digest)+'</code>':'')+'</div>').join(''));}
+function seats(){
+    const cards=s.d.candidates.map((name,seat)=>{
+        const done=s.shares.includes(seat);
+        const status=done?'Katkı sundu':s.closed?'Katkı bekleniyor':'Kapanışı bekliyor';
+        return '<div class="'+(done?'done':'')+'"><strong>'+esc(name)+'</strong>'+status+'</div>';
+    });
+    return '<div class="seats">'+cards.join('')+'</div>';
+}
+function passed(labels){
+    return '<div class="checks">'+labels.map(label=>'<div><strong>'+esc(label)+'</strong>Geçti</div>').join('')+'</div>';
+}
+function contributionPanel(){
+    if(!s.closed)return lead('Oy verme kapanınca üç aday toplamı birlikte açar.');
+    if(busyAction==='share')return word('Doğrulanıyor');
+    const seat=candidateSeat();
+    let body=lead('Üç adayın katkısı tamamlandığında sonuç otomatik yayımlanır.');
+    if(!user)return body+actions(btn('go-account','Aday oturumu aç'));
+    if(seat<0)return body+hint('Yalnızca adaylar sayım katkısı sunabilir.');
+    if(s.shares.includes(seat))return body+hint('Katkınız kaydedildi.');
+    return body+actions(btn('share','Kapanışı doğrula ve katkı sun'));
+}
+function result(){
+    const tally=s.result, total=verified?.anchor?.block===s.closeHash?verified?.total:undefined;
+    let left=h2('Şifreli toplam')+cipherRows(total,s.closed?'Doğrulayınca görünür':'Kapanışta hesaplanır')+
+        '<div class="block">'+h2('Aday katkısı '+s.shares.length+' / 3')+seats()+'</div>';
+    if(s.closed){
+        const info=[['Kapanış bloğu',esc(s.closed)],['Blok özeti',mono(s.closeHash)]];
+        if(total)info.push(['Sıralı özet',mono(verified.anchor.root)]);
+        left+=facts(info);
+    }
+    let right=h2(tally?'Doğrulanmış sonuç':s.closed?'Sayım':'Toplam kapalı')+
+        '<div class="results">'+s.d.candidates.map((name,i)=>{
+        if(!tally)return '<div><b>'+esc(name)+'</b><div class="track-bar sealed" aria-hidden="true"></div></div>';
+        const count=tally[i],percent=s.casts.length?100*count/s.casts.length:0;
+        return '<div><b>'+esc(name)+'</b><div class="track-bar" aria-hidden="true"><i data-percent="'+esc(percent)+'"></i></div>'+
+            '<span><em>'+esc(count)+'</em> oy · %'+esc(percent.toLocaleString('tr-TR',{maximumFractionDigits:1}))+'</span></div>';
+    }).join('')+'</div>';
+    if(tally){
+        const leaders=s.d.candidates.filter((_,i)=>tally[i]===Math.max(...tally));
+        if(!s.casts.length)right+=word('Oy kullanılmadı');
+        else if(leaders.length>1)right+=word('Beraberlik')+lead(leaders.join(' ve '));
+        else right+=lead('En yüksek oy · '+leaders[0])+word(leaders[0]);
+        right+=hint('Katılım '+s.casts.length+' / '+s.d.voters.length+'. Küçük gruplarda toplamlar tercihleri gösterebilir.');
+    }else right+=contributionPanel();
+    if(busyAction==='verify')right+=lead('Doğrulanıyor');
+    else if(observed){
+        right+=lead(observed);
+        if(verified?.matchesResult)right+=passed(['Seçmen yetkileri','İmzalar','Geçerlilik ispatları','Kapanış özeti','Üç aday katkısı','Aday toplamları']);
+    }
+    if(tally)right+=actions(btn('verify','Zincirden doğrula'),btn('export','Denetim paketini indir',true));
+    else right+=actions(btn('export','Denetim paketini indir',true));
+    return layout('result',left,right);
+}
+
+
+const eventNames={Created:'Seçim oluşturuldu',Registered:'Seçmen kaydı',Candidate:'İmzalı adaylık ve anahtar',Frozen:'Tanım donduruldu',Spoiled:'Pusula denetimi',Cast:'Şifreli oy',Closed:'Kapanış',Share:'Aday sayım katkısı',Result:'Sonuç kaydı'};
+const setupTypes=['Created','Registered','Candidate','Frozen'];
+function ledger(){
+    const all=s.logs.slice().reverse(), votes=all.filter(r=>r.type==='Cast'),setup=all.filter(r=>setupTypes.includes(r.type));
+    const groups={all,votes,setup}, records=groups[logFilter];
+    logPage=Math.min(logPage,Math.max(0,Math.ceil(records.length/10)-1));
+    const selectedIndex=records.findIndex(r=>r.tx===selectedTx);
+    if(selectedIndex>=0)logPage=Math.floor(selectedIndex/10);
+    const offset=logPage*10,page=records.slice(offset,offset+10);
+    const record=page.find(r=>r.tx===selectedTx)||page[0];
+    selectedTx=record?.tx||'';
+    const filters=Object.entries({all:'Tümü',votes:'Oylar',setup:'Kurulum'}).map(([key,title])=>
+        `<button class="secondary" data-action="filter-${key}" aria-pressed="${logFilter===key}">${title} ${groups[key].length}</button>`).join('');
+    const rows=page.map(r=>`<button type="button" class="row record" data-action="event-${esc(r.tx)}" aria-pressed="${r.tx===selectedTx}">
+        <b>${esc(r.height)}</b><span>${esc(eventNames[r.type])}</span><span class="meta truncate">${esc(r.tx)}</span>
+    </button>`);
+    const left='<div class="ledger-header">'+h2('Kayıtlar')+'<div class="filters" role="group" aria-label="Kayıt süzgeci">'+filters+'</div></div>'+
+        list(rows)+
+        '<div class="pager">'+(logPage?btn('newer','Daha yeni',true):'')+mono((page.length?offset+1:0)+'–'+(offset+page.length)+' / '+records.length)+
+        (offset+10<records.length?btn('older','Daha eski',true):'')+'</div>';
+    if(!record)return layout('ledger',left,word('Kayıt yok'));
+    const cast=record.type==='Cast' && s.casts.find(r=>r.tx===record.tx);
+    const details=[];
+    if(cast)details.push(['Takip kodu',mono(cast.code)]);
+    if(record.digest)details.push(['Kayıt özeti',mono(record.digest)]);
+    if(cast)details.push(['Seçmen adresi',mono(cast.voter)]);
+    details.push(['İşlem',mono(record.tx)]);
+    let right=h2(eventNames[record.type])+word('Blok '+record.height);
+    if(cast)right+=lead('Şifreli pusula, geçerlilik ispatı ve seçmen imzası yazıldı. Tercih okunamaz.');
+    if(record.type==='Frozen')right+=lead('Adaylar, seçmenler ve sayım anahtarları sabitlendi.');
+    return layout('ledger',left,right+facts(details)+actions(cast?btn('show-receipt','Makbuzda aç'):'',btn('copy-tx','İşlemi kopyala',true)));
+}
 const pages={home,account,vote,track,result,ledger};
-function render(){
-    screen=location.hash.slice(1);if(!Object.hasOwn(pages,screen))screen='home';
-    nav.innerHTML=Object.entries(sections).map(([k,[icon,label]])=>'<a href="#'+k+'" '+(screen===k?'aria-current="page"':'')+'><i aria-hidden="true">'+icon+'</i>'+label+'</a>').join('');
-    main.innerHTML=pages[screen]();$('#session').textContent=user?'Oturumum':'Oturum aç';
-    if(locked)main.querySelectorAll('button').forEach(b=>b.disabled=true);
-    if($('#code'))$('#code').value=lookup;
+function navigation(){
+    const link=k=>{
+        const route=routes[k],name=k==='account'&&user?'Oturumum':route[3];
+        return `<a href="#${k}" class="${k==='home'?'brand':''}" aria-label="${esc(route[4]||route[2])}"${screen===k?' aria-current="page"':''}>${esc(name)}</a>`;
+    };
+    const status=s?'<span class="status">'+esc(phase()+', '+s.casts.length+' / '+s.d.voters.length)+'</span>':'<span class="status error">Bağlantı kurulamadı</span>';
+    nav.innerHTML='<div class="nav-group dark">'+['home','vote','track','result','ledger'].map(link).join('')+'</div>'+
+        '<div class="nav-group light">'+status+
+        link('account')+'</div>';
 }
+function render(){
+    const route=location.hash.slice(1), next=Object.hasOwn(pages,route)?route:'home';
+    if(screen!==next){confirmAdvance=false;loginPath=null;}
+    screen=next;
+    navigation();
+    main.innerHTML=pages[screen]();
+    if($('#code'))$('#code').value=lookup;
+    for(const bar of main.querySelectorAll('[data-percent]'))bar.style.width=bar.dataset.percent+'%';
+    if(locked)main.querySelectorAll('button').forEach(b=>b.disabled=true);
+}
+function focusPanel(){
+    const panel=main.querySelector('.light');
+    if(!panel)return;
+    panel.focus({preventScroll:true});
+    const top=panel.getBoundingClientRect().top;
+    if(top<0 || top>innerHeight-80)panel.scrollIntoView({block:'start'});
+}
+
 let stateRequest=0;
 async function refresh(){
     const sequence=++stateRequest,next=await api('state');
     if(sequence!==stateRequest)return;
+    if(s && (s.closeHash!==next.closeHash || json(s.result)!==json(next.result))){verified=null;observed=null;}
     s=next;render();
 }
 const provider=()=>new JsonRpcProvider(meta.rpc,meta.chain,{cacheTimeout:-1,batchStallTime:1});
@@ -104,6 +331,31 @@ async function enter(vault,password){
     user=who;sessionPass=password;localVault=vault;localStorage.setItem(vaultKey(),json(vault));go('account');
 }
 async function run(action){
+    if(action.startsWith('scenario-')){scenario=Number(action.slice(9));return render();}
+    if(action.startsWith('yol-')){loginPath=action.slice(4);return render();}
+    if(action==='new-ballot'){audited=null;auditNote='';return render();}
+    if(action.startsWith('filter-')){logFilter=action.slice(7);logPage=0;selectedTx='';return render();}
+    if(action==='older'||action==='newer'){logPage+=action==='older'?1:-1;selectedTx='';return render();}
+    if(action.startsWith('event-')){selectedTx=action.slice(6);return render();}
+    if(action==='copy-tx')return navigator.clipboard.writeText(selectedTx);
+    if(action==='save-found')return save('blockvote-makbuz.json',{election:s.d.id,...found});
+    if(action==='show-ledger'){
+        selectedTx=found.tx;logFilter='all';
+        logPage=0;
+        return go('ledger');
+    }
+    if(action==='show-receipt'){lookup=s.casts.find(r=>r.tx===selectedTx).code;found=undefined;return go('track');}
+    if(action.startsWith('receipt-')){lookup=s.casts.find(r=>r.tx===action.slice(8)).code;action='lookup';}
+    else if(action==='lookup')lookup=val('code').trim();
+    if(action==='cancel-confirm'){confirmAdvance=false;return render();}
+    if(action==='advance'){confirmAdvance=true;return render();}
+    if(action==='advance-confirm'){
+        check(confirmAdvance,'Onaylanacak işlem yok.');
+        await api('advance',{});
+        confirmAdvance=false;
+        notify('Zincir durumu güncellendi.');
+        return refresh();
+    }
     if(action.startsWith('go-'))return go(action.slice(3));
     if(action==='demo-login')return enter(meta.vaults[val('identity')],val('demoPass'));
     if(action==='saved-login')return enter(JSON.parse(localStorage.getItem(vaultKey())),val('savedPass'));
@@ -146,27 +398,29 @@ async function run(action){
         notify('Adaylığınız ve şifreleme anahtarınız kaydedildi. Güncel yedeğinizi indirmeniz önerilir.');
         return refresh();
     }
-    if(action==='prepare'){const pick=$('input[name=pick]:checked');check(pick,'Bir aday seçin.');const index=Number(pick.value);draft={...prepare(s.d,index),index};auditNote='';return render();}
+    if(action==='prepare'){const pick=$('input[name=pick]:checked');check(pick,'Bir aday seçin.');const index=Number(pick.value);draft={...prepare(s.d,index),index};auditNote='';audited=null;return render();}
     if(action==='discard'){draft=null;return render();}
     if(action==='audit'){
         const w=wallet(),cipher=cipherHash(draft.ballot),sig=await w.signMessage(signing(context(s.d),'audit',cipher));
         await api('audit',{cipher,address:w.address,sig});
         const index=audit(s.d,draft.ballot,draft.opening);
         const attestation={definition:s.d,ballot:draft.ballot,opening:draft.opening};
-        draft=null;save('yerel-pusula-denetimi.json',attestation);
+        audited={ballot:draft.ballot,index};draft=null;save('yerel-pusula-denetimi.json',attestation);
         auditNote='Denetim geçti. Şifrelenen tercih: '+s.d.candidates[index]+'. Dosya yalnızca cihazınıza indirildi. Oy vermek için yeni pusula hazırlayın.';return render();
     }
     if(action==='cast'){
-        const w=wallet(),ballot=draft.ballot;
+        const w=wallet(),ballot=draft.ballot;busyAction='cast';render();
         const sig=await w.signMessage(signing(context(s.d),'cast',hash(ballot)));notify('Gönderiliyor…');
         receipt=await api('cast',{address:w.address,ballot,sig});draft=null;auditNote='';await refresh();notify('Kaydedildi · Blok '+receipt.height);return;
     }
     if(action==='verify-receipt'){lookup=(ownReceipt()||receipt).code;found=undefined;go('track');return;}
     if(action==='copy')return navigator.clipboard.writeText((ownReceipt()||receipt).code).then(()=>notify('Takip kodu kopyalandı.'));
     if(action==='download-receipt')return save('blockvote-makbuz.json',{election:s.d.id,...(ownReceipt()||receipt)});
-    if(action==='lookup'){lookup=val('code').trim();check(lookup,'Takip kodunu girin.');const {checked}=await fromChain(s.closed?'closed':'open');found=checked.receipts.find(r=>r.code===lookup)||null;return render();}
+    if(action==='lookup'){check(lookup,'Takip kodunu girin.');busyAction='lookup';found=undefined;render();const {checked}=await fromChain(s.closed?'closed':'open');found=checked.receipts.find(r=>r.code===lookup)||null;return render();}
     if(action==='verify'){
+        busyAction='verify';observed=null;render();
         const {checked}=await fromChain('result');
+        verified={anchor:checked.anchor,total:checked.total,matchesResult:json(checked.result)===json(s.result)};
         if(json(checked.result)!==json(s.result)){observed='Ekrandaki sonuç zincirle uyuşmuyor. Zincirde doğrulanan sayılar: '+checked.result.join(', ');s.result=checked.result;return render();}
         observed=checked.receipts.length+' pusulanın yetkisi, imzası, geçerlilik ispatı, kapanış özeti, üç aday katkısı ve aday toplamları zincirden doğrulandı.';return render();
     }
@@ -174,23 +428,55 @@ async function run(action){
     if(action==='share'){
         const seat=candidateSeat();check(seat>=0,'Yalnızca bu seçimin adayları sayım katkısı sunabilir.');
         check(user.secret,'Bu yedek adaylık öncesine ait; adaylık sonrası yedeğinizi yükleyin.');
+        busyAction='share';render();
         const {checked}=await fromChain('closed');
         check(checked.anchor.block===s.closeHash && checked.definition.keys[seat].y===user.secret.public_key.y,'Kapanış veya aday anahtarı eşleşmedi.');
+        verified={anchor:checked.anchor,total:checked.total};
         if(checked.shares[seat]){notify('Önceki katkınız zincirde doğrulandı.');return refresh();}
         const part=contribution(user.secret,checked.total);
         const sig=await wallet().signMessage(signing(context(checked.definition),'share',hash(part)));
-        await api('share',{seat,part,sig});notify('Katkınız kaydedildi.');return refresh();
+        await api('share',{seat,part,sig});return refresh();
     }
-    if(action==='advance'){await api('advance',{});notify('Zincir durumu güncellendi.');return refresh();}
 }
-async function act(event){
-    const button=event.target.closest('[data-action]');if(!button||locked)return;
-    locked=true;main.setAttribute('aria-busy','true');main.querySelectorAll('button').forEach(b=>b.disabled=true);
-    try{await run(button.dataset.action);}catch(err){notify(err.message||'İşlem tamamlanamadı.');}
-    finally{locked=false;main.removeAttribute('aria-busy');main.querySelectorAll('button').forEach(b=>b.disabled=false);}
+
+async function perform(action){
+    if(locked)return;
+    locked=true;
+    const originalScreen=screen,previousContent=main.firstElementChild;
+    main.setAttribute('aria-busy','true');
+    main.querySelectorAll('button').forEach(b=>b.disabled=true);
+    try{await run(action);}
+    catch(err){
+        notify(err.message||'İşlem tamamlanamadı.',true);
+    }
+    finally{
+        locked=false;
+        if(busyAction){busyAction='';render();}
+        main.removeAttribute('aria-busy');
+        main.querySelectorAll('button').forEach(b=>b.disabled=false);
+        if(originalScreen===screen && previousContent!==main.firstElementChild)focusPanel();
+    }
 }
-document.addEventListener('click',act);$('#session').onclick=()=>go('account');
-window.addEventListener('hashchange',()=>{if(s){refresh().then(()=>main.focus()).catch(e=>notify(e.message));}});
-async function boot(){try{meta=await api('meta');await refresh();}catch{main.innerHTML='<h1>Bağlantı kurulamadı</h1><p>Zincir ile web uygulamasının çalıştığını kontrol edin.</p><button id="retry">Yeniden dene</button>';$('#retry').onclick=boot;}}
+document.addEventListener('click',event=>{
+    const button=event.target.closest('[data-action]');
+    if(button){event.preventDefault();perform(button.dataset.action);}
+});
+document.addEventListener('submit',event=>{
+    if(event.target.id==='lookup-form'){event.preventDefault();perform('lookup');}
+});
+$('.skip').onclick=event=>{event.preventDefault();main.focus();};
+window.addEventListener('hashchange',()=>{if(s){refresh().then(()=>main.focus()).catch(e=>notify(e.message,true));}});
+async function boot(){
+    try{meta=await api('meta');await refresh();}
+    catch{
+        screen='offline';navigation();
+        main.innerHTML=layout('offline',h2('Kontrol edin')+list([
+            ['Yerel seçim uygulaması','Çalıştığını kontrol edin'],['Seçim adresi',location.origin]
+        ].map(([name,detail])=>'<div class="row"><strong>'+esc(name)+'</strong>'+mono(detail)+'</div>')),
+        h2('Bağlantı kurulamadı')+word('Oylar yerinde')+lead('Kabul edilen oylar zincirden okunur. Bağlantı geldiğinde yeniden deneyin.')+
+        '<div class="actions"><button id="retry">Yeniden dene</button></div>');
+        $('#retry').onclick=boot;
+    }
+}
 boot();
 
